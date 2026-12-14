@@ -6307,6 +6307,24 @@ namespace Machitan {
 
         /// <summary>
 
+        ///   Looks up a localized string similar to Experimental.
+
+        /// </summary>
+
+        internal static string SetExperimental {
+
+            get {
+
+                return ResourceManager.GetString("SetExperimental", resourceCulture);
+
+            }
+
+        }
+
+        
+
+        /// <summary>
+
         ///   Looks up a localized string similar to Find.
 
         /// </summary>
@@ -8270,6 +8288,15 @@ namespace Machitan {
         /// <summary>
 
         ///   Looks up a localized string similar to Shows while an update is waiting..
+        /// <summary>
+        ///   Looks up a localized string similar to Show experimental options.
+        /// </summary>
+        internal static string SetShowExperimental {
+            get {
+                return ResourceManager.GetString("SetShowExperimental", resourceCulture);
+            }
+        }
+        
         /// <summary>
         ///   Looks up a localized string similar to Show setup again.
         /// </summary>

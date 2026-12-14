@@ -2267,6 +2267,12 @@
 
   </data>
 
+  <data name="SetExperimental" xml:space="preserve">
+
+    <value>Eksperimental</value>
+
+  </data>
+
   <data name="SetFind" xml:space="preserve">
 
     <value>Cari</value>
@@ -2941,6 +2947,9 @@
 
   </data>
 
+  <data name="SetShowExperimental" xml:space="preserve">
+    <value>Tampilkan opsi eksperimental</value>
+  </data>
   <data name="SetShowSetup" xml:space="preserve">
     <value>Tampilkan penyiapan lagi</value>
   </data>

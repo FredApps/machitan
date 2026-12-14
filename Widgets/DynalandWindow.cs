@@ -2721,6 +2721,13 @@ public sealed partial class DynalandWindow : Window
             _tick.Stop();
         }
 
+        // The shape's content stays Visible and is only faded, so a marquee inside a
+        // hidden shape would keep scrolling where nobody can see it.
+        bool playing = _media.Current.IsPlaying;
+        _title.Paused = !playing || !_shown || shape != PillShape.Media;
+        _artist.Paused = !playing || !_shown || shape != PillShape.Media;
+        _miniText.Paused = !playing || !_shown || shape != PillShape.Collapsed || form != CollapsedForm.Media;
+
         if (!_hovering && !_pointerInside)
         {
             _cursorTimer.Stop();
@@ -4894,11 +4901,6 @@ public sealed partial class DynalandWindow : Window
             Show(_miniArt, _artFound);
             _title.Text = media.Title;
             _artist.Text = media.Artist;
-
-            // The scrolling titles stop while the music is paused.
-            _miniText.Paused = !media.IsPlaying;
-            _title.Paused = !media.IsPlaying;
-            _artist.Paused = !media.IsPlaying;
             Show(_artist.Element, media.Artist.Length > 0);
             Set(_appName, media.AppName);
             _previous.IsEnabled = media.CanPrevious;

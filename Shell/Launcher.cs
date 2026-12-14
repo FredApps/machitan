@@ -1,6 +1,7 @@
 using System;
 using System.Diagnostics;
 using System.IO;
+using System.Runtime.InteropServices;
 using Machitan.Core;
 
 namespace Machitan.Shell;
@@ -13,11 +14,26 @@ internal static class Launcher
     /// <summary>An exe, a .lnk, a document, or "shell:AppsFolder\&lt;app ID&gt;" for store apps.</summary>
     internal static bool Start(string target)
     {
+        // Bare explorer.exe with no shell running would become the shell again; while Machitan's
+        // own desktop is up, "File Explorer" always means a folder window instead.
+        if (ExplorerShell.Replaced
+            && target.Equals("explorer.exe", StringComparison.OrdinalIgnoreCase))
+        {
+            return ExplorerShell.OpenFileExplorer();
+        }
+
         try
         {
             ProcessStartInfo start;
             if (target.StartsWith(AppsFolderPrefix, StringComparison.OrdinalIgnoreCase))
             {
+                // Store apps activate through the system activation manager: no explorer.exe
+                // needed (with the shell gone, explorer's own activation is what fails).
+                if (ActivateStoreApp(target[AppsFolderPrefix.Length..]))
+                {
+                    return true;
+                }
+
                 // Explorer starts store apps by app ID.
                 start = new ProcessStartInfo("explorer.exe")
                 {
@@ -47,5 +63,56 @@ internal static class Launcher
     internal static string ForAppId(string appUserModelId)
     {
         return AppsFolderPrefix + appUserModelId;
+    }
+
+    /// <summary>
+    /// Starts a packaged app by its app ID through IApplicationActivationManager — the same
+    /// call Explorer's taskbar makes, and the only one that works with no shell running.
+    /// False when Windows refuses (the caller falls back to explorer.exe).
+    /// </summary>
+    private static bool ActivateStoreApp(string appUserModelId)
+    {
+        try
+        {
+            var manager = new IApplicationActivationManager();
+            int hr = manager.ActivateApplication(appUserModelId, string.Empty, 0, out _);
+            if (hr < 0)
+            {
+                Log.Warn("Store app activation was refused (0x" + hr.ToString("X8") + "): " + appUserModelId);
+                return false;
+            }
+
+            return true;
+        }
+        catch (Exception ex)
+        {
+            Log.Warn("Store app activation is not available; falling back to explorer.exe.", ex);
+            return false;
+        }
+    }
+
+    [ComImport]
+    [Guid("45BA127D-10A8-46EA-8AB7-56EA9078943C")]
+    private class ApplicationActivationManager
+    {
+    }
+
+    [ComImport]
+    [Guid("2e941141-7f97-4756-ba1d-9decde894a3d")]
+    [InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
+    [CoClass(typeof(ApplicationActivationManager))]
+    private interface IApplicationActivationManager
+    {
+        int ActivateApplication(
+            [MarshalAs(UnmanagedType.LPWStr)] string appUserModelId,
+            [MarshalAs(UnmanagedType.LPWStr)] string arguments,
+            uint options,
+            out uint processId);
+
+        int ActivateForFile(
+            [MarshalAs(UnmanagedType.LPWStr)] string appUserModelId,
+            IntPtr itemArray,
+            [MarshalAs(UnmanagedType.LPWStr)] string verb,
+            out uint processId);
     }
 }

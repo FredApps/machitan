@@ -110,6 +110,24 @@ internal sealed class AppBarHost
         return _granted;
     }
 
+    /// <summary>
+    /// Drops the registration so the next <see cref="Reserve"/> registers again: Explorer's
+    /// appbar list is empty after it restarts, and while its taskbar is gone the strip is
+    /// kept by AppBarLocal instead. Safe when nothing is registered.
+    /// </summary>
+    internal void Reregister()
+    {
+        if (!_registered)
+        {
+            return;
+        }
+
+        APPBARDATA data = NewData();
+        Shell32.SHAppBarMessage(Shell32.ABM_REMOVE, ref data);
+        _registered = false;
+        _lastSetTick = Environment.TickCount64;
+    }
+
     /// <summary>Gives the reserved strip back. Safe to call when nothing is reserved.</summary>
     internal void Release()
     {

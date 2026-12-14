@@ -167,7 +167,8 @@ internal sealed class AdminKeys : IDisposable
         try
         {
             Directory.CreateDirectory(folder);
-            File.WriteAllText(xmlPath, TaskXml(exe), Encoding.Unicode);
+            File.WriteAllText(xmlPath, TaskXml(exe, Argument,
+                "Machitan: its keyboard shortcuts while an app running as administrator is in front. Started by Machitan; removed when the option is turned off."), Encoding.Unicode);
             int code = await RunSchtasksAsync("/create /tn \"" + TaskName + "\" /xml \"" + xmlPath + "\" /f", elevated: askWindows);
             if (code == 0)
             {
@@ -272,7 +273,7 @@ internal sealed class AdminKeys : IDisposable
 
     private const int ErrorCancelled = 1223;
 
-    private static Task<int> RunSchtasksAsync(string arguments, bool elevated)
+    internal static Task<int> RunSchtasksAsync(string arguments, bool elevated, string tag = "Admin keys")
     {
         return Task.Run(() =>
         {
@@ -308,20 +309,20 @@ internal sealed class AdminKeys : IDisposable
             }
             catch (Exception ex)
             {
-                Log.Warn("Admin keys: schtasks could not be run.", ex);
+                Log.Warn(tag + ": schtasks could not be run.", ex);
                 return -1;
             }
         });
     }
 
     /// <summary>The task: no trigger (Machitan starts it), this user, the highest rights, no time limit.</summary>
-    private static string TaskXml(string exe)
+    internal static string TaskXml(string exe, string argument, string description)
     {
         string user = System.Security.Principal.WindowsIdentity.GetCurrent().User?.Value ?? string.Empty;
         return "<?xml version=\"1.0\" encoding=\"UTF-16\"?>\r\n"
             + "<Task version=\"1.2\" xmlns=\"http://schemas.microsoft.com/windows/2004/02/mit/task\">\r\n"
             + "  <RegistrationInfo>\r\n"
-            + "    <Description>Machitan: its keyboard shortcuts while an app running as administrator is in front. Started by Machitan; removed when the option is turned off.</Description>\r\n"
+            + "    <Description>" + SecurityElement.Escape(description) + "</Description>\r\n"
             + "  </RegistrationInfo>\r\n"
             + "  <Principals>\r\n"
             + "    <Principal id=\"Author\">\r\n"
@@ -345,7 +346,7 @@ internal sealed class AdminKeys : IDisposable
             + "  <Actions Context=\"Author\">\r\n"
             + "    <Exec>\r\n"
             + "      <Command>" + SecurityElement.Escape(exe) + "</Command>\r\n"
-            + "      <Arguments>" + Argument + "</Arguments>\r\n"
+            + "      <Arguments>" + SecurityElement.Escape(argument) + "</Arguments>\r\n"
             + "    </Exec>\r\n"
             + "  </Actions>\r\n"
             + "</Task>\r\n";

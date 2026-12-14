@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.IO;
+using Machitan.Config;
 using Machitan.Core;
 using Machitan.Interop;
 using Machitan.SettingsUi;
@@ -83,11 +84,12 @@ internal static class SearchActions
         }
 
         var ranked = new List<(int Rank, int Index, SearchAction Action)>();
+        SearchRank.Query rankQuery = SearchRank.Prepare(text);
         List<SearchAction> all = All(host);
         for (int i = 0; i < all.Count; i++)
         {
-            int rank = RankOf(all[i], text);
-            bool fits = all[i].IsMachitanPage ? rank <= Inside : rank <= WordStart;
+            int rank = RankOf(all[i], in rankQuery);
+            bool fits = all[i].IsMachitanPage ? rank <= Inside : rank <= Typo2;
             if (fits && (all[i].IsMachitanPage || !IsAnApp(host, all[i].Name)))
             {
                 ranked.Add((rank, i, all[i]));
@@ -103,18 +105,18 @@ internal static class SearchActions
         return found;
     }
 
-    /// <summary>SearchRank's "a word in the name starts with it": actions match up to there, not inside a word.</summary>
-    private const int WordStart = 2;
+    /// <summary>SearchRank's typo tiers: a small typo in an action's name still finds it; a plain substring does not.</summary>
+    private const int Typo2 = SearchRank.Typo2;
 
     /// <summary>SearchRank's "it is somewhere inside": Machitan's pages match up to there.</summary>
-    private const int Inside = 3;
+    private const int Inside = SearchRank.Substring;
 
-    private static int RankOf(SearchAction action, string text)
+    private static int RankOf(SearchAction action, in SearchRank.Query query)
     {
-        int best = SearchRank.Of(action.Name, text);
+        int best = SearchRank.Of(action.Name, in query);
         foreach (string word in action.Words)
         {
-            best = Math.Min(best, SearchRank.Of(word, text));
+            best = Math.Min(best, SearchRank.Of(word, in query));
         }
 
         return best;
@@ -138,8 +140,29 @@ internal static class SearchActions
         return false;
     }
 
+    // The action list is rebuilt only when the settings change (the power entries depend on
+    // them); it used to be rebuilt on every keystroke.
+    private static ShellHost? _allHost;
+    private static ShellSettings? _allSettings;
+    private static List<SearchAction>? _all;
+
     /// <summary>Every action, in the order they list on equal fits.</summary>
     private static List<SearchAction> All(ShellHost host)
+    {
+        ShellSettings settings = host.Settings.Current;
+        if (_all is not null && ReferenceEquals(_allHost, host) && ReferenceEquals(_allSettings, settings))
+        {
+            return _all;
+        }
+
+        List<SearchAction> list = BuildAll(host, settings);
+        _allHost = host;
+        _allSettings = settings;
+        _all = list;
+        return list;
+    }
+
+    private static List<SearchAction> BuildAll(ShellHost host, ShellSettings settings)
     {
         string windowsSettings = Strings.SearchActWindowsSettings;
         string windows = Strings.SearchActWindows;

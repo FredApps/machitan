@@ -434,7 +434,7 @@ public sealed partial class BarWindow
         ShellSettings settings = _host.Settings.Current;
         TaskbarMode mode = EffectiveMode(settings);
         double scale = Scale();
-        double pillRadius = PillHeightDip() / 2;
+        double pillRadius = TaskbarRadius();
         bool segmented = mode == TaskbarMode.Segmented;
 
         // Start may be off the bar (custom mode can remove it).
@@ -476,7 +476,7 @@ public sealed partial class BarWindow
                     (row.Top - _barRect.Top) / scale,
                     startGroup.ActualWidth,
                     startGroup.ActualHeight);
-                radiusDip = mode == TaskbarMode.Classic ? ClassicRadiusDip : pillRadius;
+                radiusDip = pillRadius;
                 movedId = BarLayoutStore.StartId;
                 break;
             }
@@ -899,7 +899,7 @@ public sealed partial class BarWindow
                 settings.SearchPlace,
                 marker,
                 _barRect,
-                ClassicRadiusDip);
+                TaskbarRadius());
         }
 
         // The place among the others: before the first whose middle is right of the pointer.

@@ -1861,7 +1861,7 @@
 
   <data name="SearchBoxName" xml:space="preserve">
 
-    <value>Cari aplikasi, atau ketik files: untuk mencari file</value>
+    <value>Cari aplikasi dan file</value>
 
   </data>
 
@@ -1879,7 +1879,7 @@
 
   <data name="SearchFilesShort" xml:space="preserve">
 
-    <value>Ketik minimal dua huruf setelah files:</value>
+    <value>Ketik minimal dua huruf:</value>
 
   </data>
 
@@ -2126,6 +2126,48 @@
   <data name="SetCorner" xml:space="preserve">
 
     <value>Sudut</value>
+
+  </data>
+
+  <data name="SetCorners" xml:space="preserve">
+
+    <value>Radius sudut</value>
+
+  </data>
+
+  <data name="SetCornersAuto" xml:space="preserve">
+
+    <value>Otomatis</value>
+
+  </data>
+
+  <data name="SetCornersFull" xml:space="preserve">
+
+    <value>Membulat penuh</value>
+
+  </data>
+
+  <data name="SetCornersLarge" xml:space="preserve">
+
+    <value>Besar</value>
+
+  </data>
+
+  <data name="SetCornersMedium" xml:space="preserve">
+
+    <value>Sedang</value>
+
+  </data>
+
+  <data name="SetCornersSmall" xml:space="preserve">
+
+    <value>Kecil</value>
+
+  </data>
+
+  <data name="SetCornersSquare" xml:space="preserve">
+
+    <value>Persegi</value>
 
   </data>
 
@@ -3390,7 +3432,7 @@
 
   <data name="StartFilesHint" xml:space="preserve">
 
-    <value>Ketik minimal dua huruf setelah files: untuk mencari di Desktop, Dokumen, Unduhan, Gambar, Musik, dan Video.</value>
+    <value>Ketik minimal dua huruf untuk mencari di Desktop, Dokumen, Unduhan, Gambar, Musik, dan Video.</value>
 
   </data>
 
@@ -5017,6 +5059,228 @@
   <data name="WxTypeMore" xml:space="preserve">
 
     <value>Ketik minimal dua huruf nama tempat, atau lintang, bujur.</value>
+
+  </data>
+
+  <data name="SetPageDesktop" xml:space="preserve">
+
+    <value>Desktop</value>
+
+  </data>
+
+  <data name="DtSectionExplorer" xml:space="preserve">
+
+    <value>Explorer</value>
+
+  </data>
+
+  <data name="DtReplaceExplorer" xml:space="preserve">
+
+    <value>Ganti Explorer</value>
+
+  </data>
+
+  <data name="DtReplaceExplorerDesc" xml:space="preserve">
+
+    <value>Desktop, wallpaper, dan ikon milik Machitan mengambil alih dari Windows Explorer. File Explorer tetap membuka folder saat dibutuhkan; mematikan opsi ini atau keluar dari Machitan mengembalikan Explorer.</value>
+
+  </data>
+
+  <data name="DtSectionWallpaper" xml:space="preserve">
+
+    <value>Wallpaper</value>
+
+  </data>
+
+  <data name="DtWallpaper" xml:space="preserve">
+
+    <value>Wallpaper</value>
+
+  </data>
+
+  <data name="DtWallpaperNone" xml:space="preserve">
+
+    <value>Warna polos</value>
+
+  </data>
+
+  <data name="DtWallpaperFor" xml:space="preserve">
+
+    <value>Wallpaper ({0})</value>
+
+  </data>
+
+  <data name="DtWallpaperVideo" xml:space="preserve">
+
+    <value>Wallpaper video</value>
+
+  </data>
+
+  <data name="DtWallpaperVideoDesc" xml:space="preserve">
+
+    <value>Putar berkas video sebagai wallpaper, bukan gambar diam.</value>
+
+  </data>
+
+  <data name="DtWallpaperPerMonitor" xml:space="preserve">
+
+    <value>Wallpaper per monitor</value>
+
+  </data>
+
+  <data name="DtWallpaperPerMonitorDesc" xml:space="preserve">
+
+    <value>Setiap layar mendapat wallpaper sendiri.</value>
+
+  </data>
+
+  <data name="DtWallpaperFit" xml:space="preserve">
+
+    <value>Ukuran wallpaper</value>
+
+  </data>
+
+  <data name="DtFitFill" xml:space="preserve">
+
+    <value>Penuhi</value>
+
+  </data>
+
+  <data name="DtFitFit" xml:space="preserve">
+
+    <value>Pas</value>
+
+  </data>
+
+  <data name="DtFitStretch" xml:space="preserve">
+
+    <value>Regangkan</value>
+
+  </data>
+
+  <data name="DtFitCenter" xml:space="preserve">
+
+    <value>Tengah</value>
+
+  </data>
+
+  <data name="DtFitTile" xml:space="preserve">
+
+    <value>Ubin</value>
+
+  </data>
+
+  <data name="DtSectionIcons" xml:space="preserve">
+
+    <value>Ikon desktop</value>
+
+  </data>
+
+  <data name="DtIconsNote" xml:space="preserve">
+
+    <value>Klik kanan desktop untuk menambah ikon berkas, folder, atau aplikasi, memindahkannya, atau menghapusnya. Ikonnya milikmu sendiri; ikon desktop Windows tidak dipakai.</value>
+
+  </data>
+
+  <data name="DtIconOpen" xml:space="preserve">
+
+    <value>Buka</value>
+
+  </data>
+
+  <data name="DtIconRemove" xml:space="preserve">
+
+    <value>Hapus</value>
+
+  </data>
+
+  <data name="DtIconRemoveName" xml:space="preserve">
+
+    <value>Hapus {0}</value>
+
+  </data>
+
+  <data name="DtChangeWallpaper" xml:space="preserve">
+
+    <value>Ganti wallpaper…</value>
+
+  </data>
+
+  <data name="DtAddIcon" xml:space="preserve">
+
+    <value>Tambah ikon berkas atau aplikasi…</value>
+
+  </data>
+
+  <data name="DtAddFolderIcon" xml:space="preserve">
+
+    <value>Tambah ikon folder…</value>
+
+  </data>
+
+  <data name="DtDisplaySettings" xml:space="preserve">
+
+    <value>Pengaturan tampilan</value>
+
+  </data>
+
+  <data name="DtIconView" xml:space="preserve">
+
+    <value>Gaya ikon</value>
+
+  </data>
+
+  <data name="DtIconViewStacked" xml:space="preserve">
+
+    <value>Bertumpuk</value>
+
+  </data>
+
+  <data name="DtIconViewLine" xml:space="preserve">
+
+    <value>Satu baris</value>
+
+  </data>
+
+  <data name="DtIconViewOnly" xml:space="preserve">
+
+    <value>Ikon saja</value>
+
+  </data>
+
+  <data name="DtFolderUntitled" xml:space="preserve">
+
+    <value>Folder</value>
+
+  </data>
+
+  <data name="DtFolderName" xml:space="preserve">
+
+    <value>Nama folder</value>
+
+  </data>
+
+  <data name="DtFolderRemove" xml:space="preserve">
+
+    <value>Hapus folder</value>
+
+  </data>
+
+  <data name="DtFolderRemoveName" xml:space="preserve">
+
+    <value>Hapus folder {0}</value>
+
+  </data>
+
+  <data name="DtIconRemoveFromFolder" xml:space="preserve">
+
+    <value>Keluarkan dari folder</value>
+
+  </data>
+
+  <data name="DtSave" xml:space="preserve">
+
+    <value>Simpan</value>
 
   </data>
 

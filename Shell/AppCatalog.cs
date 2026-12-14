@@ -239,18 +239,20 @@ internal sealed class AppCatalog
                 }
 
                 ShortcutInfo? info = ShortcutReader.Read(file);
+                IconPixels? icon = ReadShortcutIcon(info, iconPixels);
                 apps.Add(new AppEntry(file, name, AppKind.Shortcut)
                 {
                     ShortcutPath = file,
                     TargetPath = info?.TargetPath,
                     ShortcutAppId = info?.AppUserModelId,
-                    Icon = ReadShortcutIcon(info, iconPixels),
+                    Icon = icon,
                 });
                 shortcuts++;
             }
         }
 
         int packaged = 0;
+        var packages = new List<Package>();
         try
         {
             var manager = new PackageManager();
@@ -258,32 +260,14 @@ internal sealed class AppCatalog
             {
                 try
                 {
-                    if (package.IsFramework || package.IsResourcePackage)
+                    if (!package.IsFramework && !package.IsResourcePackage)
                     {
-                        continue;
-                    }
-
-                    IReadOnlyList<AppListEntry> entries = await package.GetAppListEntriesAsync();
-                    foreach (AppListEntry entry in entries)
-                    {
-                        string name = entry.DisplayInfo.DisplayName?.Trim() ?? string.Empty;
-                        string appId = entry.AppUserModelId;
-                        if (name.Length == 0 || string.IsNullOrEmpty(appId) || !names.Add(name))
-                        {
-                            continue;
-                        }
-
-                        apps.Add(new AppEntry(appId, name, AppKind.Packaged)
-                        {
-                            AppUserModelId = appId,
-                            LogoBytes = await ReadLogoAsync(package, entry, iconPixels, darkTheme),
-                        });
-                        packaged++;
+                        packages.Add(package);
                     }
                 }
-                catch (Exception ex)
+                catch (Exception)
                 {
-                    Log.Warn("App list: a store app could not be read (" + SafeName(package) + ").", ex);
+                    // A package that cannot be asked is left out.
                 }
             }
         }
@@ -291,6 +275,47 @@ internal sealed class AppCatalog
         {
             Log.Error("App list: store apps could not be listed.", ex);
         }
+
+        // Store apps were read one package at a time; a few at once cuts the scan's longest part.
+        await Parallel.ForEachAsync(packages, new ParallelOptions { MaxDegreeOfParallelism = 4 }, async (package, _) =>
+        {
+            try
+            {
+                IReadOnlyList<AppListEntry> entries = await package.GetAppListEntriesAsync();
+                foreach (AppListEntry entry in entries)
+                {
+                    string name = entry.DisplayInfo.DisplayName?.Trim() ?? string.Empty;
+                    string appId = entry.AppUserModelId;
+                    if (name.Length == 0 || string.IsNullOrEmpty(appId))
+                    {
+                        continue;
+                    }
+
+                    lock (apps)
+                    {
+                        if (!names.Add(name))
+                        {
+                            continue;
+                        }
+                    }
+
+                    byte[]? logo = await ReadLogoAsync(package, entry, iconPixels, darkTheme);
+                    lock (apps)
+                    {
+                        apps.Add(new AppEntry(appId, name, AppKind.Packaged)
+                        {
+                            AppUserModelId = appId,
+                            LogoBytes = logo,
+                        });
+                        packaged++;
+                    }
+                }
+            }
+            catch (Exception ex)
+            {
+                Log.Warn("App list: a store app could not be read (" + SafeName(package) + ").", ex);
+            }
+        });
 
         apps.Sort((a, b) => string.Compare(a.Name, b.Name, StringComparison.CurrentCultureIgnoreCase));
         return (apps, shortcuts, packaged);

@@ -29,6 +29,20 @@ public enum TaskbarSplit
     Stacked = 2,
 }
 
+/// <summary>
+/// The bar segments' corner radius (Settings > Taskbar): Auto keeps each mode's own look
+/// (16 DIP in Classic, a capsule elsewhere); the rest set one radius for every mode.
+/// </summary>
+public enum TaskbarCorners
+{
+    Auto = 0,
+    Square = 1,
+    Small = 2,
+    Medium = 3,
+    Large = 4,
+    Full = 5,
+}
+
 /// <summary>How hovering a running app on the bar shows its windows (Windows: "Show taskbar previews as").</summary>
 public enum PreviewStyle
 {
@@ -132,6 +146,29 @@ public enum AccentSource
     Custom = 2,
 }
 
+/// <summary>How Machitan's own desktop wallpaper fits its screen (Settings > Desktop).</summary>
+public enum DesktopWallpaperFit
+{
+    Fill = 0,
+    Fit = 1,
+    Stretch = 2,
+    Center = 3,
+    Tile = 4,
+}
+
+/// <summary>How a desktop icon shows its name (Settings > Desktop > Icons).</summary>
+public enum DesktopIconView
+{
+    /// <summary>Picture above the name, the usual desktop stack.</summary>
+    Stacked = 0,
+
+    /// <summary>Picture and name on one line, like a list row.</summary>
+    Line = 1,
+
+    /// <summary>Picture only; the name shows on hover and in the menu.</summary>
+    IconOnly = 2,
+}
+
 /// <summary>
 /// The user's settings. The property initialisers are the fresh-install defaults from the spec.
 /// A record, so two instances compare equal when every value matches.
@@ -151,6 +188,9 @@ public sealed record ShellSettings
 
     /// <summary>Pinned apps on top and open apps below (Settings > Taskbar). Off by default.</summary>
     public TaskbarSplit TaskbarSplit { get; set; } = TaskbarSplit.Off;
+
+    /// <summary>The bar segments' corner radius (Settings > Taskbar). Auto keeps each mode's own look.</summary>
+    public TaskbarCorners TaskbarCorners { get; set; } = TaskbarCorners.Auto;
 
     /// <summary>Window previews on the bar: live pictures (default) or a list of titles.</summary>
     public PreviewStyle PreviewStyle { get; set; } = PreviewStyle.Thumbnails;
@@ -562,6 +602,30 @@ public sealed record ShellSettings
     /// <summary>Start's Most used list is folded away (set from Start itself).</summary>
     public bool StartMostUsedCollapsed { get; set; }
 
+    /// <summary>Shows the unfinished features (the Desktop page: Machitan's own desktop replacing Explorer). Off by default.</summary>
+    public bool ShowExperimental { get; set; }
+
+    /// <summary>Machitan's own desktop (wallpaper and its own icons) replaces Explorer's; the shell explorer.exe is closed once Machitan is up. Off by default.</summary>
+    public bool ReplaceExplorer { get; set; }
+
+    /// <summary>The picture or video on Machitan's own desktop; empty shows a plain colour. Used only while ReplaceExplorer shows the desktop.</summary>
+    public string DesktopWallpaper { get; set; } = string.Empty;
+
+    /// <summary>How the desktop wallpaper fits its screen.</summary>
+    public DesktopWallpaperFit DesktopWallpaperFit { get; set; } = DesktopWallpaperFit.Fill;
+
+    /// <summary>The desktop wallpaper plays as a video instead of a still image.</summary>
+    public bool DesktopWallpaperVideo { get; set; }
+
+    /// <summary>Each screen gets its own wallpaper (DesktopWallpaperByMonitor).</summary>
+    public bool DesktopWallpaperPerMonitor { get; set; }
+
+    /// <summary>Per-screen wallpapers as JSON {device path: file path}; used while DesktopWallpaperPerMonitor is on.</summary>
+    public string DesktopWallpaperByMonitor { get; set; } = string.Empty;
+
+    /// <summary>How the icons on Machitan's own desktop show their names.</summary>
+    public DesktopIconView DesktopIconView { get; set; } = DesktopIconView.Stacked;
+
     /// <summary>The Start button shows the user's own pictures instead of Machitan's logo. Off by default.</summary>
     public bool CustomStartButton { get; set; }
 
@@ -677,6 +741,11 @@ public sealed record ShellSettings
             TaskbarSplit = TaskbarSplit.Off;
         }
 
+        if (!Enum.IsDefined(TaskbarCorners))
+        {
+            TaskbarCorners = TaskbarCorners.Auto;
+        }
+
         if (!Enum.IsDefined(PreviewStyle))
         {
             PreviewStyle = PreviewStyle.Thumbnails;
@@ -764,6 +833,23 @@ public sealed record ShellSettings
         StartButtonPicture = CleanPicturePath(StartButtonPicture);
         StartButtonPictureHover = CleanPicturePath(StartButtonPictureHover);
         StartButtonPicturePressed = CleanPicturePath(StartButtonPicturePressed);
+
+        DesktopWallpaper = CleanPicturePath(DesktopWallpaper);
+        if (!Enum.IsDefined(DesktopWallpaperFit))
+        {
+            DesktopWallpaperFit = DesktopWallpaperFit.Fill;
+        }
+
+        DesktopWallpaperByMonitor = (DesktopWallpaperByMonitor ?? string.Empty).Trim();
+        if (DesktopWallpaperByMonitor.Length > 16384)
+        {
+            DesktopWallpaperByMonitor = string.Empty;
+        }
+
+        if (!Enum.IsDefined(DesktopIconView))
+        {
+            DesktopIconView = DesktopIconView.Stacked;
+        }
 
         WeatherPlaceName = (WeatherPlaceName ?? string.Empty).Trim();
         if (WeatherPlaceName.Length > 200)

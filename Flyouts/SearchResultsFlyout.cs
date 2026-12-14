@@ -259,10 +259,11 @@ public sealed partial class SearchResultsFlyout : FlyoutWindow
         _panel.Children.Add(_header);
 
         var ranked = new List<(int Rank, int Index, AppEntry? App, SearchAction? Action)>();
+        SearchRank.Query rankQuery = SearchRank.Prepare(_query);
         IReadOnlyList<AppEntry> apps = Host.Catalog.IsReady ? Host.Catalog.Apps : Array.Empty<AppEntry>();
         for (int i = 0; i < apps.Count; i++)
         {
-            int rank = _query.Length == 0 ? SearchRank.NoMatch : SearchRank.Of(apps[i].Name, _query);
+            int rank = _query.Length == 0 ? SearchRank.NoMatch : SearchRank.Of(apps[i].Name, in rankQuery);
             if (rank != SearchRank.NoMatch)
             {
                 ranked.Add((rank, i, apps[i], null));

@@ -1861,7 +1861,7 @@
 
   <data name="SearchBoxName" xml:space="preserve">
 
-    <value>Search apps, or type files: to search files</value>
+    <value>Search apps and files</value>
 
   </data>
 
@@ -1879,7 +1879,7 @@
 
   <data name="SearchFilesShort" xml:space="preserve">
 
-    <value>Type at least two letters after files:</value>
+    <value>Type at least two letters:</value>
 
   </data>
 
@@ -2126,6 +2126,48 @@
   <data name="SetCorner" xml:space="preserve">
 
     <value>Corner</value>
+
+  </data>
+
+  <data name="SetCorners" xml:space="preserve">
+
+    <value>Corner radius</value>
+
+  </data>
+
+  <data name="SetCornersAuto" xml:space="preserve">
+
+    <value>Automatic</value>
+
+  </data>
+
+  <data name="SetCornersFull" xml:space="preserve">
+
+    <value>Fully rounded</value>
+
+  </data>
+
+  <data name="SetCornersLarge" xml:space="preserve">
+
+    <value>Large</value>
+
+  </data>
+
+  <data name="SetCornersMedium" xml:space="preserve">
+
+    <value>Medium</value>
+
+  </data>
+
+  <data name="SetCornersSmall" xml:space="preserve">
+
+    <value>Small</value>
+
+  </data>
+
+  <data name="SetCornersSquare" xml:space="preserve">
+
+    <value>Square</value>
 
   </data>
 
@@ -3390,7 +3432,7 @@
 
   <data name="StartFilesHint" xml:space="preserve">
 
-    <value>Type at least two letters after files: to search your Desktop, Documents, Downloads, Pictures, Music and Videos.</value>
+    <value>Type at least two letters to search your Desktop, Documents, Downloads, Pictures, Music and Videos.</value>
 
   </data>
 
@@ -5017,6 +5059,228 @@
   <data name="WxTypeMore" xml:space="preserve">
 
     <value>Type at least two letters of a place, or latitude, longitude.</value>
+
+  </data>
+
+  <data name="SetPageDesktop" xml:space="preserve">
+
+    <value>Desktop</value>
+
+  </data>
+
+  <data name="DtSectionExplorer" xml:space="preserve">
+
+    <value>Explorer</value>
+
+  </data>
+
+  <data name="DtReplaceExplorer" xml:space="preserve">
+
+    <value>Replace Explorer</value>
+
+  </data>
+
+  <data name="DtReplaceExplorerDesc" xml:space="preserve">
+
+    <value>Machitan's own desktop, wallpaper and icons take over from Windows Explorer. File Explorer still opens folders on demand; turning this off, or exiting Machitan, brings Explorer back.</value>
+
+  </data>
+
+  <data name="DtSectionWallpaper" xml:space="preserve">
+
+    <value>Wallpaper</value>
+
+  </data>
+
+  <data name="DtWallpaper" xml:space="preserve">
+
+    <value>Wallpaper</value>
+
+  </data>
+
+  <data name="DtWallpaperNone" xml:space="preserve">
+
+    <value>Plain colour</value>
+
+  </data>
+
+  <data name="DtWallpaperFor" xml:space="preserve">
+
+    <value>Wallpaper ({0})</value>
+
+  </data>
+
+  <data name="DtWallpaperVideo" xml:space="preserve">
+
+    <value>Video wallpapers</value>
+
+  </data>
+
+  <data name="DtWallpaperVideoDesc" xml:space="preserve">
+
+    <value>Play a video file as the wallpaper instead of a still picture.</value>
+
+  </data>
+
+  <data name="DtWallpaperPerMonitor" xml:space="preserve">
+
+    <value>Wallpaper per monitor</value>
+
+  </data>
+
+  <data name="DtWallpaperPerMonitorDesc" xml:space="preserve">
+
+    <value>Each screen gets its own wallpaper.</value>
+
+  </data>
+
+  <data name="DtWallpaperFit" xml:space="preserve">
+
+    <value>Wallpaper fit</value>
+
+  </data>
+
+  <data name="DtFitFill" xml:space="preserve">
+
+    <value>Fill</value>
+
+  </data>
+
+  <data name="DtFitFit" xml:space="preserve">
+
+    <value>Fit</value>
+
+  </data>
+
+  <data name="DtFitStretch" xml:space="preserve">
+
+    <value>Stretch</value>
+
+  </data>
+
+  <data name="DtFitCenter" xml:space="preserve">
+
+    <value>Center</value>
+
+  </data>
+
+  <data name="DtFitTile" xml:space="preserve">
+
+    <value>Tile</value>
+
+  </data>
+
+  <data name="DtSectionIcons" xml:space="preserve">
+
+    <value>Desktop icons</value>
+
+  </data>
+
+  <data name="DtIconsNote" xml:space="preserve">
+
+    <value>Right-click the desktop to add file, folder or app icons, move them, or remove them. These icons are yours alone; Windows' desktop icons are not used.</value>
+
+  </data>
+
+  <data name="DtIconOpen" xml:space="preserve">
+
+    <value>Open</value>
+
+  </data>
+
+  <data name="DtIconRemove" xml:space="preserve">
+
+    <value>Remove</value>
+
+  </data>
+
+  <data name="DtIconRemoveName" xml:space="preserve">
+
+    <value>Remove {0}</value>
+
+  </data>
+
+  <data name="DtChangeWallpaper" xml:space="preserve">
+
+    <value>Change wallpaper…</value>
+
+  </data>
+
+  <data name="DtAddIcon" xml:space="preserve">
+
+    <value>Add file or app icon…</value>
+
+  </data>
+
+  <data name="DtAddFolderIcon" xml:space="preserve">
+
+    <value>Add folder icon…</value>
+
+  </data>
+
+  <data name="DtDisplaySettings" xml:space="preserve">
+
+    <value>Display settings</value>
+
+  </data>
+
+  <data name="DtIconView" xml:space="preserve">
+
+    <value>Icon style</value>
+
+  </data>
+
+  <data name="DtIconViewStacked" xml:space="preserve">
+
+    <value>Stacked</value>
+
+  </data>
+
+  <data name="DtIconViewLine" xml:space="preserve">
+
+    <value>One line</value>
+
+  </data>
+
+  <data name="DtIconViewOnly" xml:space="preserve">
+
+    <value>Icon only</value>
+
+  </data>
+
+  <data name="DtFolderUntitled" xml:space="preserve">
+
+    <value>Folder</value>
+
+  </data>
+
+  <data name="DtFolderName" xml:space="preserve">
+
+    <value>Folder name</value>
+
+  </data>
+
+  <data name="DtFolderRemove" xml:space="preserve">
+
+    <value>Remove folder</value>
+
+  </data>
+
+  <data name="DtFolderRemoveName" xml:space="preserve">
+
+    <value>Remove folder {0}</value>
+
+  </data>
+
+  <data name="DtIconRemoveFromFolder" xml:space="preserve">
+
+    <value>Remove from folder</value>
+
+  </data>
+
+  <data name="DtSave" xml:space="preserve">
+
+    <value>Save</value>
 
   </data>
 

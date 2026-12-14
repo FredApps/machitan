@@ -80,6 +80,8 @@ internal static class Guardian
         }
 
         ExplorerTaskbar.Restore();
+        // The marker says Machitan's own desktop had closed the shell explorer.exe.
+        Machitan.Shell.ExplorerShell.RestoreFromMarker();
         Log.Info("Guardian: shell process " + shellPid.ToString(CultureInfo.InvariantCulture) + " ended; Explorer's taskbar restored.");
         return 0;
     }

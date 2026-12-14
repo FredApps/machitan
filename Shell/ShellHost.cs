@@ -80,7 +80,7 @@ internal sealed class ShellHost
     private void StartTrayWhenWanted()
     {
         ShellSettings s = Settings.Current;
-        if (!_shuttingDown && (s.EnableDynaland || s.TrayOnBar))
+        if (!_shuttingDown && (s.EnableDynaland || s.TrayOnBar || s.ReplaceExplorer))
         {
             Tray.Start();
         }
@@ -206,6 +206,12 @@ internal sealed class ShellHost
 
     /// <summary>The widgets added to the sidebar (widgets.json).</summary>
     internal WidgetStore WidgetItems { get; } = new(AppPaths.WidgetsFile);
+
+    /// <summary>The icons on Machitan's own desktop (Settings > Desktop > Replace Explorer).</summary>
+    internal DesktopIconStore DesktopIcons { get; } = new(AppPaths.DesktopIconsFile);
+
+    /// <summary>Machitan's own desktop windows; made in Start once the queue exists.</summary>
+    internal OwnDesktop? OwnDesktop { get; private set; }
 
     /// <summary>Volume up, down and mute handled by Machitan while Dynaland is on screen (Settings > Dynaland).</summary>
     internal VolumeKeys VolumeKeys { get; }
@@ -836,6 +842,39 @@ internal sealed class ShellHost
     }
 
     /// <summary>
+    /// Explorer's taskbar window went away or came back (Replace Explorer, a crash, a restart):
+    /// the bar's strip and the top strip register again with whoever answers AppBar messages
+    /// now — AppBarLocal while Explorer is gone, Explorer itself when it is back.
+    /// </summary>
+    private void OnExplorerTrayChanged(bool explorerBack)
+    {
+        if (_shuttingDown)
+        {
+            return;
+        }
+
+        if (explorerBack)
+        {
+            AppBarLocal.Reset();
+            // A restarted Explorer's taskbar reserves its strip again (fresh auto-hide state):
+            // hide it once more so the work area stays Machitan's.
+            ExplorerTaskbar.Hide();
+        }
+
+        _bar?.RequestReRegistration();
+        _topStrip?.Reregister();
+    }
+
+    /// <summary>AppBarLocal rewrote the work area (no Explorer taskbar): re-fit the screen-filling windows.</summary>
+    private void OnAppBarWorkAreaChanged()
+    {
+        if (!_shuttingDown)
+        {
+            _queue?.TryEnqueue(FitMaximizedSoon);
+        }
+    }
+
+    /// <summary>
     /// A moment after the strip is taken (Windows' own re-fit comes first), moves windows that
     /// fill the screen and still reach into it (see MaximizedFit); from then on, windows that
     /// appear, move or change size are checked one by one (WindowChangeWatch).
@@ -1000,6 +1039,7 @@ internal sealed class ShellHost
         AllAppsFolders.Load();
         Shelf.Load();
         WidgetItems.Load();
+        DesktopIcons.Load();
         Usage.Load(Settings.Current.StartMostUsed);
         BarLayout.Load();
 
@@ -1011,6 +1051,7 @@ internal sealed class ShellHost
             Accent.SetCustomColor(Settings.Current.AccentCustomColor);
         };
         Settings.Changed += StartTrayWhenWanted;
+        Settings.Changed += OnReplaceExplorerChanged;
         VolumeKeys.SetOption(Settings.Current.DynalandLevels);
         Settings.Changed += () => VolumeKeys.SetOption(Settings.Current.DynalandLevels);
         Accent.Changed += () =>
@@ -1025,6 +1066,8 @@ internal sealed class ShellHost
         _bar = new BarWindow(this);
         _bar.Start();
         StartTrayWhenWanted();
+        Tray.ExplorerTrayChanged += OnExplorerTrayChanged;
+        AppBarLocal.WorkAreaChanged += OnAppBarWorkAreaChanged;
 
         // Only now that Machitan's bar is on screen: no moment without any taskbar.
         // (Restored in Main's finally block, on sign-out, and by the guardian.)
@@ -1048,6 +1091,7 @@ internal sealed class ShellHost
                 queue,
                 menu is not null ? menu.ToggleFromKeyboard : null,
                 HotkeyActions.Build(this));
+            ExplorerShell.ReplacedChanged += OnExplorerReplacedChanged;
         }
         catch (Exception ex)
         {
@@ -1067,15 +1111,51 @@ internal sealed class ShellHost
             Log.Error("Windows' Start cannot be watched this run.", ex);
         }
 
-        StartAppWatcher(queue);
+        // The bar is already up and usable. The app watcher and the corner widgets take
+        // seconds of UI-thread time between them; they trickle in on idle slots after the
+        // bar appears instead of freezing it.
+        queue.TryEnqueue(DispatcherQueuePriority.Low, () =>
+        {
+            if (!_shuttingDown)
+            {
+                StartAppWatcher(queue);
+            }
+        });
         StartCornerWidgets();
+        queue.TryEnqueue(DispatcherQueuePriority.Low, () =>
+        {
+            if (_shuttingDown)
+            {
+                return;
+            }
 
-        // 30 seconds from now, then once a day, while Settings > About's option is on.
-        Updates.Start(queue, () => Settings.Current.CheckForUpdates, () => Settings.Current.OfferPreReleasesNow, () => Settings.Current.UpdateVariant);
+            // Machitan's own desktop and the Explorer handover: window creation is XAML work,
+            // so it waits for an idle slot like the corner widgets did.
+            try
+            {
+                OwnDesktop = new OwnDesktop(this, queue);
+                OwnDesktop.Start();
+                OnReplaceExplorerChanged();
+            }
+            catch (Exception ex)
+            {
+                Log.Error("The desktop could not be started.", ex);
+            }
+        });
+        queue.TryEnqueue(DispatcherQueuePriority.Low, () =>
+        {
+            if (_shuttingDown)
+            {
+                return;
+            }
+
+            // 30 seconds from now, then once a day, while Settings > About's option is on.
+            Updates.Start(queue, () => Settings.Current.CheckForUpdates, () => Settings.Current.OfferPreReleasesNow, () => Settings.Current.UpdateVariant);
+            Log.Info("Shell started.");
+        });
 
         // The listener keeps itself alive on its own background thread.
         _ = new ExitSignal(queue, Shutdown);
-        Log.Info("Shell started.");
     }
 
     /// <summary>A change to the language setting applies it at once, live.</summary>
@@ -1091,68 +1171,102 @@ internal sealed class ShellHost
         Languages.ApplyLive(code);
     }
 
-    /// <summary>The info line, the status ring and Dynaland; each one that fails stays off for this run.</summary>
+    /// <summary>
+    /// The info line, the status ring and Dynaland; each one that fails stays off for this run.
+    /// Each window costs hundreds of ms of UI-thread time, so they are created one per idle
+    /// slot: the bar stays responsive while they appear.
+    /// </summary>
     private void StartCornerWidgets()
     {
-        try
+        QueueCornerWidget(() =>
         {
-            _infoLine = new InfoLineWindow(this);
-            _infoLine.Start();
-        }
-        catch (Exception ex)
-        {
-            _infoLine = null;
-            Log.Error("The info line could not be created; it stays off this run.", ex);
-        }
+            try
+            {
+                _infoLine = new InfoLineWindow(this);
+                _infoLine.Start();
+            }
+            catch (Exception ex)
+            {
+                _infoLine = null;
+                Log.Error("The info line could not be created; it stays off this run.", ex);
+            }
+        });
 
-        try
+        QueueCornerWidget(() =>
         {
-            _duoRing = new DuoRingWindow(this);
-            _duoRing.Start();
-        }
-        catch (Exception ex)
-        {
-            _duoRing = null;
-            Log.Error("The status ring could not be created; it stays off this run.", ex);
-        }
+            try
+            {
+                _duoRing = new DuoRingWindow(this);
+                _duoRing.Start();
+            }
+            catch (Exception ex)
+            {
+                _duoRing = null;
+                Log.Error("The status ring could not be created; it stays off this run.", ex);
+            }
+        });
 
-        try
+        QueueCornerWidget(() =>
         {
-            _dynaland = new DynalandWindow(this);
-            _dynaland.Start();
-        }
-        catch (Exception ex)
-        {
-            _dynaland = null;
-            Log.Error("Dynaland could not be created; it stays off this run.", ex);
-        }
+            try
+            {
+                _dynaland = new DynalandWindow(this);
+                _dynaland.Start();
+            }
+            catch (Exception ex)
+            {
+                _dynaland = null;
+                Log.Error("Dynaland could not be created; it stays off this run.", ex);
+            }
+        });
 
-        try
+        QueueCornerWidget(() =>
         {
-            _sidebar = new SidebarWindow(this);
-            _sidebar.Start();
-        }
-        catch (Exception ex)
-        {
-            _sidebar = null;
-            Log.Error("The widget sidebar could not be created; it stays off this run.", ex);
-        }
+            try
+            {
+                _sidebar = new SidebarWindow(this);
+                _sidebar.Start();
+            }
+            catch (Exception ex)
+            {
+                _sidebar = null;
+                Log.Error("The widget sidebar could not be created; it stays off this run.", ex);
+            }
+        });
 
-        try
+        QueueCornerWidget(() =>
         {
-            _desktopWidgets = new DesktopWidgets(this);
-            _desktopWidgets.Start();
-        }
-        catch (Exception ex)
-        {
-            _desktopWidgets = null;
-            Log.Error("The desktop widgets could not be shown; they stay off this run.", ex);
-        }
+            try
+            {
+                _desktopWidgets = new DesktopWidgets(this);
+                _desktopWidgets.Start();
+            }
+            catch (Exception ex)
+            {
+                _desktopWidgets = null;
+                Log.Error("The desktop widgets could not be shown; they stay off this run.", ex);
+            }
+        });
 
-        if (Settings.IsFirstRun)
+        QueueCornerWidget(() =>
         {
-            ShowOobe();
-        }
+            if (Settings.IsFirstRun)
+            {
+                ShowOobe();
+            }
+        });
+    }
+
+    /// <summary>Runs <paramref name="create"/> on an idle slot of the UI thread, unless the shell is already closing.</summary>
+    private void QueueCornerWidget(Action create)
+    {
+        _queue?.TryEnqueue(DispatcherQueuePriority.Low, () =>
+        {
+            if (!_shuttingDown)
+            {
+                create();
+            }
+        });
     }
 
     /// <summary>Settings > Widgets > Show the sidebar.</summary>
@@ -1228,6 +1342,7 @@ internal sealed class ShellHost
     /// SDK error (0xC000027B). Each step is logged, so a failure shows where it happened.
     /// </summary>
     internal void Shutdown()
+
     {
         if (_shuttingDown)
         {
@@ -1271,6 +1386,7 @@ internal sealed class ShellHost
             _sidebar?.Stop();
             _desktopWidgets?.Stop();
             _cover?.HideCover();
+            OwnDesktop?.Stop();
 
             // Maximised windows get the top of the screen back at once.
             StopWindowWatch();
@@ -1396,11 +1512,57 @@ internal sealed class ShellHost
     }
 
     /// <summary>The bar, then Explorer's taskbar comes back, then the app ends.</summary>
+    /// <summary>Settings > Desktop > Replace Explorer changed: show or hide the own desktop, hand Explorer back when off.</summary>
+    private bool _replaceBegun;
+    private bool _elevationBegun;
+
+    private void OnReplaceExplorerChanged()
+    {
+        if (_shuttingDown)
+        {
+            return;
+        }
+
+        if (Settings.Current.ReplaceExplorer)
+        {
+            OwnDesktop?.Sync();
+            if (!_replaceBegun && _queue is not null)
+            {
+                _replaceBegun = true;
+                DispatcherQueue queue = _queue;
+                ExplorerShell.BeginReplace(queue, () => OwnDesktop?.Sync());
+            }
+
+            // Windows asks for admin once (the task); the wait then sees AutoRestartShell = 0.
+            if (!_elevationBegun)
+            {
+                _elevationBegun = true;
+                ExplorerShell.BeginElevation();
+            }
+        }
+        else
+        {
+            _replaceBegun = false;
+            _elevationBegun = false;
+            OwnDesktop?.Sync();
+            ExplorerShell.Restore();
+        }
+    }
+
+    /// <summary>Explorer's shell came or went: the shortcuts it owned (Win+E, Win+R) changed hands, so register again.</summary>
+    private void OnExplorerReplacedChanged(bool replaced)
+    {
+        _keyboard?.Reregister();
+    }
+
     private void FinishShutdown()
     {
+        ExplorerShell.ReplacedChanged -= OnExplorerReplacedChanged;
         try
         {
             // The tray receiver steps aside, so the apps reach Explorer's tray again.
+            Tray.ExplorerTrayChanged -= OnExplorerTrayChanged;
+            AppBarLocal.WorkAreaChanged -= OnAppBarWorkAreaChanged;
             Tray.Dispose();
         }
         catch (Exception ex)
@@ -1421,6 +1583,10 @@ internal sealed class ShellHost
         // Also done in Main's finally block and by the guardian; doing it here first means
         // the taskbar is back before the process starts to unwind.
         ExplorerTaskbar.Restore();
+
+        // If Machitan's own desktop had replaced Explorer's shell, Explorer is owed its job
+        // back before the process goes (a crash is covered by the marker + the guardian).
+        ExplorerShell.Restore();
 
         try
         {

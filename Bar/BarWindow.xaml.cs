@@ -422,6 +422,7 @@ public sealed partial class BarWindow : Window
             settings.Theme,
             settings.TaskbarMode,
             settings.TaskbarSplit,
+            settings.TaskbarCorners,
             settings.DockEdge,
             settings.DockAlignment,
             settings.BarSize,
@@ -1348,6 +1349,16 @@ public sealed partial class BarWindow : Window
     /// <summary>The shell's top strip came, went or changed: the bar takes its place again.</summary>
     internal void RequestPlacement()
     {
+        QueuePlacement(forceReservation: true);
+    }
+
+    /// <summary>
+    /// Explorer's taskbar went away or came back: the strip's registration is dropped and taken
+    /// again, so it lands with whoever answers AppBar messages now (AppBarLocal or Explorer).
+    /// </summary>
+    internal void RequestReRegistration()
+    {
+        _appBar?.Reregister();
         QueuePlacement(forceReservation: true);
     }
 

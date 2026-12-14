@@ -182,6 +182,7 @@ internal sealed unsafe class TrayIconService : IDisposable
     private nint _hwnd;
     private uint _threadId;
     private nint _explorer;
+    private bool _trayThere = true;
     private RECT _mirrored;
     private bool _broadcasting;
     private int _ticks;
@@ -228,6 +229,13 @@ internal sealed unsafe class TrayIconService : IDisposable
 
     /// <summary>Raised on the UI thread when the icons changed.</summary>
     internal event Action? Changed;
+
+    /// <summary>
+    /// Raised on the UI thread when Explorer's taskbar window went away or came back
+    /// (checked every quarter second in KeepFirst). The shell re-registers its app bars:
+    /// through AppBarLocal while it is gone, through Explorer when it is back.
+    /// </summary>
+    internal event Action<bool>? ExplorerTrayChanged;
 
     /// <summary>The icons, in the order their apps first added them (UI thread).</summary>
     internal IReadOnlyList<TrayIcon> Icons { get; private set; } = Array.Empty<TrayIcon>();
@@ -552,9 +560,20 @@ internal sealed unsafe class TrayIconService : IDisposable
         int length = (int)Math.Min(data->cbData, int.MaxValue);
         NoteNewSender(wParam, data->dwData, bytes, length);
 
-        if (data->dwData == DataAppBar && AppBarRelay.TryPassOn(ExplorerTray(), wParam, bytes, length, out nint relayed))
+        if (data->dwData == DataAppBar)
         {
-            return relayed;
+            nint explorer = ExplorerTray();
+            if (explorer != 0 && AppBarRelay.TryPassOn(explorer, wParam, bytes, length, out nint relayed))
+            {
+                return relayed;
+            }
+
+            // No Explorer taskbar to answer: Machitan's own tray window is the appbar manager
+            // (Replace Explorer, or Explorer simply not running).
+            if (explorer == 0 && AppBarLocal.TryHandle(wParam, bytes, length, out nint local))
+            {
+                return local;
+            }
         }
 
         if (data->dwData == DataTray)
@@ -925,6 +944,13 @@ internal sealed unsafe class TrayIconService : IDisposable
         }
 
         nint explorer = ExplorerTray();
+        bool trayThere = explorer != 0;
+        if (trayThere != _trayThere)
+        {
+            _trayThere = trayThere;
+            _queue.TryEnqueue(() => ExplorerTrayChanged?.Invoke(trayThere));
+        }
+
         MirrorTaskband(hwnd, explorer);
 
         nint first = User32.FindWindow(TrayClass, null);

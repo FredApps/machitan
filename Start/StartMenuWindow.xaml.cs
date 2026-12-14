@@ -12,8 +12,10 @@ using Machitan.Core;
 using Machitan.Interop;
 using Machitan.Shell;
 using Machitan.Visuals;
+using Machitan.Widgets;
 using Microsoft.UI;
 using Microsoft.UI.Dispatching;
+using Microsoft.UI.Input;
 using Microsoft.UI.Text;
 using Microsoft.UI.Windowing;
 using Microsoft.UI.Xaml;
@@ -48,9 +50,10 @@ namespace Machitan.Start;
 /// Start menu entries and the app's jump list tasks.
 /// No recent items, no widgets.
 ///
-/// Search scopes: "apps:" (apps only), "files:", and the default: apps and actions together,
-/// best fit first (the calculator's answer on top, Settings pages, Windows tools, power; see
-/// SearchActions; one that asks first asks in the strip at the top, as the power menu does).
+/// Search has two tabs while a query is typed: Apps (apps and actions together, best fit
+/// first: the calculator's answer on top, Settings pages, Windows tools, power; see
+/// SearchActions; one that asks first asks in the strip at the top, as the power menu does)
+/// and Files (FileSearch). "apps:" and "files:" still work as shortcuts for the tabs.
 /// There is deliberately no web scope.
 /// Everything listed comes from Windows: Start menu shortcuts, store apps, the user's files;
 /// Most used is Machitan's own count of apps opened from Start (AppUsage).
@@ -59,6 +62,8 @@ public sealed partial class StartMenuWindow : Window
 {
     private const double ColumnsWidthDip = 376 + 8 + 276;
     private const double MenuHeightDip = 480;
+    private const double MinMenuWidthDip = 400;
+    private const double MinMenuHeightDip = 300;
     private const double PadDip = 4;
     private const double GapToBarDip = 8;
 
@@ -123,6 +128,7 @@ public sealed partial class StartMenuWindow : Window
     private readonly bool _hasTouch;
     private readonly Dictionary<string, ImageSource> _icons = new(StringComparer.OrdinalIgnoreCase);
     private readonly List<AppRow> _appRows = new();
+    private readonly Dictionary<SearchAction, Button> _actionRows = new();
     private readonly List<(PinnedApp Pin, FrameworkElement Tile)> _pinTiles = new();
     private readonly List<(StartAppFolder Folder, FrameworkElement Tile)> _folderTiles = new();
     private readonly List<PinSection> _pinSections = new();
@@ -163,9 +169,29 @@ public sealed partial class StartMenuWindow : Window
     private DispatcherQueueTimer? _renameTimer;
     private StartPress? _press;
     private StartDrag? _drag;
+
+    /// <summary>The menu's size in DIPs, grown by dragging its edges (Win10's Start).</summary>
+    private double _menuWidthDip = ColumnsWidthDip;
+    private double _menuHeightDip = MenuHeightDip;
+
+    /// <summary>How far the menu sits from where the bar's alignment would put it (px), after a manual resize.</summary>
+    private PointInt32 _placeOffset;
+    private ResizeEdges _resizing;
+    private POINT _resizePoint;
+    private RectInt32 _rectFrom;
     private DispatcherQueueTimer? _dragTimer;
     private FontIcon? _mostUsedChevron;
     private Button? _mostUsedHeader;
+
+    [Flags]
+    private enum ResizeEdges
+    {
+        None = 0,
+        Left = 1,
+        Top = 2,
+        Right = 4,
+        Bottom = 8,
+    }
 
     internal StartMenuWindow(ShellHost host)
     {
@@ -186,6 +212,14 @@ public sealed partial class StartMenuWindow : Window
         _cutter.Add(AppsBox, LargeRadius);
         _cutter.Add(UserStrip, LargeRadius);
         Layout.LayoutUpdated += (_, _) => _cutter.Update();
+
+        // Win10's Start: the sides, the top edge and the top corners resize the menu
+        // (the bottom stays put: it sits on the taskbar).
+        AddResizeGrip(InputSystemCursorShape.SizeWestEast, ResizeEdges.Left);
+        AddResizeGrip(InputSystemCursorShape.SizeWestEast, ResizeEdges.Right);
+        AddResizeGrip(InputSystemCursorShape.SizeNorthSouth, ResizeEdges.Top);
+        AddResizeGrip(InputSystemCursorShape.SizeNorthwestSoutheast, ResizeEdges.Left | ResizeEdges.Top);
+        AddResizeGrip(InputSystemCursorShape.SizeNortheastSouthwest, ResizeEdges.Right | ResizeEdges.Top);
 
         // While dragging, moves over Start redraw at once (the drag timer covers the rest).
         Root.AddHandler(UIElement.PointerMovedEvent, new PointerEventHandler(OnRootDragMoved), true);
@@ -355,6 +389,10 @@ public sealed partial class StartMenuWindow : Window
         ToolTipService.SetToolTip(PowerButton, Strings.StartPower);
         AutomationProperties.SetName(AppsList, Strings.StartAllApps);
         AutomationProperties.SetName(FilesList, Strings.SearchFiles);
+        AppsTabText.Text = Strings.SearchApps;
+        FilesTabText.Text = Strings.SearchFiles;
+        AutomationProperties.SetName(AppsTab, Strings.SearchApps);
+        AutomationProperties.SetName(FilesTab, Strings.SearchFiles);
     }
 
     internal void Open()
@@ -375,6 +413,7 @@ public sealed partial class StartMenuWindow : Window
             UserName.Text = Greeting();
             HideLetterGrid();
             RebuildMostUsed();
+            _filesMode = false;
             ParseQuery();
             ApplyFilter();
             ResetPowerPanel();
@@ -441,6 +480,12 @@ public sealed partial class StartMenuWindow : Window
         }
 
         _press = null;
+        if (_resizing != ResizeEdges.None)
+        {
+            _resizing = ResizeEdges.None;
+            _cutter.Resume();
+        }
+
         EndDrag(apply: false);
         _open = false;
         _fileSearch?.Cancel();
@@ -572,9 +617,208 @@ public sealed partial class StartMenuWindow : Window
         double scale = Scale();
         int pad = (int)Math.Round(PadDip * scale);
         int gap = (int)Math.Round(GapToBarDip * scale);
-        int width = (int)Math.Round((ColumnsWidthDip + (2 * PadDip)) * scale);
-        int height = (int)Math.Round((MenuHeightDip + (2 * PadDip)) * scale);
-        AppWindow.MoveAndResize(PopupPlacement.BesideBar(_host, width, height, pad, gap));
+        int width = (int)Math.Round((_menuWidthDip + (2 * PadDip)) * scale);
+        int height = (int)Math.Round((_menuHeightDip + (2 * PadDip)) * scale);
+        RectInt32 rect = PopupPlacement.BesideBar(_host, width, height, pad, gap);
+        if (_placeOffset.X != 0 || _placeOffset.Y != 0)
+        {
+            int x = rect.X + _placeOffset.X;
+            int y = rect.Y + _placeOffset.Y;
+            if (User32.TryGetWorkArea(_hwnd, out RECT area))
+            {
+                x = Math.Clamp(x, area.Left, Math.Max(area.Left, area.Right - rect.Width));
+                y = Math.Clamp(y, area.Top, Math.Max(area.Top, area.Bottom - rect.Height));
+            }
+
+            rect = new RectInt32(x, y, rect.Width, rect.Height);
+        }
+
+        AppWindow.MoveAndResize(rect);
+    }
+
+    /// <summary>
+    /// An invisible strip on the menu's edge that drags its size: each edge (full length) and
+    /// corner. Inside the boxes' edges, like the widget windows' grips; corners are added last
+    /// so they sit above the edges.
+    /// </summary>
+    private void AddResizeGrip(InputSystemCursorShape shape, ResizeEdges edges)
+    {
+        bool corner = (edges & (ResizeEdges.Left | ResizeEdges.Top)) == (ResizeEdges.Left | ResizeEdges.Top)
+            || (edges & (ResizeEdges.Right | ResizeEdges.Bottom)) == (ResizeEdges.Right | ResizeEdges.Bottom);
+        var grip = new SizeGrip(shape)
+        {
+            Width = corner ? 12 : 8,
+            Height = corner ? 12 : 8,
+            Background = new SolidColorBrush(Colors.Transparent),
+        };
+
+        bool left = (edges & ResizeEdges.Left) != 0;
+        bool right = (edges & ResizeEdges.Right) != 0;
+        bool top = (edges & ResizeEdges.Top) != 0;
+        bool bottom = (edges & ResizeEdges.Bottom) != 0;
+        if (corner)
+        {
+            Grid.SetRow(grip, top ? 0 : 1);
+            Grid.SetColumn(grip, left ? 0 : 1);
+            grip.HorizontalAlignment = left ? HorizontalAlignment.Left : HorizontalAlignment.Right;
+            grip.VerticalAlignment = top ? VerticalAlignment.Top : VerticalAlignment.Bottom;
+        }
+        else if (left || right)
+        {
+            Grid.SetColumn(grip, left ? 0 : 1);
+            Grid.SetRow(grip, 0);
+            Grid.SetRowSpan(grip, 2);
+            grip.HorizontalAlignment = left ? HorizontalAlignment.Left : HorizontalAlignment.Right;
+            grip.VerticalAlignment = VerticalAlignment.Stretch;
+            grip.Height = double.NaN;
+        }
+        else
+        {
+            Grid.SetRow(grip, top ? 0 : 1);
+            Grid.SetColumn(grip, 0);
+            Grid.SetColumnSpan(grip, 2);
+            grip.HorizontalAlignment = HorizontalAlignment.Stretch;
+            grip.VerticalAlignment = top ? VerticalAlignment.Top : VerticalAlignment.Bottom;
+            grip.Width = double.NaN;
+        }
+
+        grip.PointerPressed += (_, e) =>
+        {
+            if (_resizing != ResizeEdges.None || !e.GetCurrentPoint(grip).Properties.IsLeftButtonPressed
+                || !User32.GetCursorPos(out POINT at) || !grip.CapturePointer(e.Pointer))
+            {
+                return;
+            }
+
+            _resizing = edges;
+            _resizePoint = at;
+            _rectFrom = new RectInt32(AppWindow.Position.X, AppWindow.Position.Y,
+                AppWindow.Size.Width, AppWindow.Size.Height);
+            _cutter.Suspend();
+            e.Handled = true;
+        };
+        grip.PointerMoved += (_, e) =>
+        {
+            if (_resizing != ResizeEdges.None)
+            {
+                ResizeMenu();
+                e.Handled = true;
+            }
+        };
+        grip.PointerReleased += (_, e) =>
+        {
+            grip.ReleasePointerCapture(e.Pointer);
+            EndResize();
+            e.Handled = true;
+        };
+        grip.PointerCaptureLost += (_, _) => EndResize();
+        Layout.Children.Add(grip);
+    }
+
+    /// <summary>While resizing: the dragged edges follow the pointer, the others stay; kept within the size limits.</summary>
+    private void ResizeMenu()
+    {
+        if (!User32.GetCursorPos(out POINT at))
+        {
+            return;
+        }
+
+        int dx = at.X - _resizePoint.X;
+        int dy = at.Y - _resizePoint.Y;
+        int left = _rectFrom.X;
+        int top = _rectFrom.Y;
+        int right = _rectFrom.X + _rectFrom.Width;
+        int bottom = _rectFrom.Y + _rectFrom.Height;
+        left += (_resizing & ResizeEdges.Left) != 0 ? dx : 0;
+        right += (_resizing & ResizeEdges.Right) != 0 ? dx : 0;
+        top += (_resizing & ResizeEdges.Top) != 0 ? dy : 0;
+        bottom += (_resizing & ResizeEdges.Bottom) != 0 ? dy : 0;
+
+        double scale = Scale();
+        int minWidth = (int)Math.Round((MinMenuWidthDip + (2 * PadDip)) * scale);
+        int minHeight = (int)Math.Round((MinMenuHeightDip + (2 * PadDip)) * scale);
+        int maxWidth = int.MaxValue / 4;
+        int maxHeight = int.MaxValue / 4;
+        try
+        {
+            if (User32.TryGetWorkArea(_hwnd, out RECT area))
+            {
+                maxWidth = area.Width - 8;
+                maxHeight = area.Height - 8;
+            }
+        }
+        catch (Exception ex)
+        {
+            Log.Warn("The Start menu could not ask for its screen's work area.", ex);
+        }
+
+        Fit(ref left, ref right, minWidth, maxWidth, (_resizing & ResizeEdges.Left) != 0);
+        Fit(ref top, ref bottom, minHeight, maxHeight, (_resizing & ResizeEdges.Top) != 0);
+        if (CenteredOnBar())
+        {
+            // A centered menu grows on both sides, like Windows 11's.
+            double scalePx = Scale();
+            RectInt32 ideal = PopupPlacement.BesideBar(_host, right - left, bottom - top,
+                (int)Math.Round(PadDip * scalePx), (int)Math.Round(GapToBarDip * scalePx));
+            left = ideal.X;
+            top = ideal.Y;
+        }
+
+        AppWindow.MoveAndResize(new RectInt32(left, top, right - left, bottom - top));
+        _menuWidthDip = (right - left) / scale - (2 * PadDip);
+        _menuHeightDip = (bottom - top) / scale - (2 * PadDip);
+    }
+
+    /// <summary>One direction's span kept within its limits: the dragged side gives way, the other stays.</summary>
+    private static void Fit(ref int start, ref int end, int min, int max, bool startDragged)
+    {
+        int size = Math.Clamp(end - start, min, Math.Max(min, max));
+        if (startDragged)
+        {
+            start = end - size;
+        }
+        else
+        {
+            end = start + size;
+        }
+    }
+
+    private void EndResize()
+    {
+        if (_resizing == ResizeEdges.None)
+        {
+            return;
+        }
+
+        _resizing = ResizeEdges.None;
+        _cutter.Resume();
+
+        // Remember where the user put it: BesideBar's spot plus this offset. A centered
+        // menu has no offset — BesideBar already centres it at the new size.
+        try
+        {
+            double scale = Scale();
+            int pad = (int)Math.Round(PadDip * scale);
+            int gap = (int)Math.Round(GapToBarDip * scale);
+            int width = (int)Math.Round((_menuWidthDip + (2 * PadDip)) * scale);
+            int height = (int)Math.Round((_menuHeightDip + (2 * PadDip)) * scale);
+            RectInt32 ideal = PopupPlacement.BesideBar(_host, width, height, pad, gap);
+            PointInt32 pos = AppWindow.Position;
+            _placeOffset = CenteredOnBar()
+                ? default
+                : new PointInt32(pos.X - ideal.X, pos.Y - ideal.Y);
+        }
+        catch (Exception ex)
+        {
+            Log.Warn("The Start menu could not keep its dragged position.", ex);
+        }
+    }
+
+    /// <summary>Same rule BesideBar uses: centred unless Classic mode or a side alignment.</summary>
+    private bool CenteredOnBar()
+    {
+        ShellSettings settings = _host.Settings.Current;
+        return settings.TaskbarMode != TaskbarMode.Classic && settings.DockAlignment == DockAlignment.Center;
     }
 
     private double Scale()
@@ -1030,15 +1274,48 @@ public sealed partial class StartMenuWindow : Window
         }
         else
         {
-            _filesMode = false;
+            // No prefix: the query runs in whichever tab is selected.
             _query = text;
+        }
+    }
+
+    /// <summary>The Apps or Files tab was clicked: the same query runs in the other tab.</summary>
+    private void OnAppsTabClicked(object sender, RoutedEventArgs e) => SwitchTab(files: false);
+
+    private void OnFilesTabClicked(object sender, RoutedEventArgs e) => SwitchTab(files: true);
+
+    private void SwitchTab(bool files)
+    {
+        _filesMode = files;
+        _appsOnly = false;
+        string text = SearchInput.Text.Trim();
+        if (text.StartsWith("files:", StringComparison.OrdinalIgnoreCase)
+            || text.StartsWith("apps:", StringComparison.OrdinalIgnoreCase))
+        {
+            // A prefix in the box would snap the tab back on the next keystroke: show the query alone.
+            SearchInput.Text = _query;
+            return;
+        }
+
+        ApplyFilter();
+        if (_filesMode)
+        {
+            _fileTimer.Stop();
+            _fileTimer.Start();
+        }
+        else
+        {
+            _fileSearch?.Cancel();
         }
     }
 
     private const int NoMatch = SearchRank.NoMatch;
 
+    /// <summary>The query prepared for ranking, rebuilt with each filter pass (see ApplyFilter).</summary>
+    private SearchRank.Query _rankQuery;
+
     /// <summary>How well a name fits what was typed (see SearchRank; shared with the bar's search box).</summary>
-    private int Rank(string name) => SearchRank.Of(name, _query);
+    private int Rank(string name) => SearchRank.Of(name, in _rankQuery);
 
     /// <summary>Best fit first; equal fits keep their usual order (pin order, or A to Z).</summary>
     private static int ByRank((int Rank, int Index) a, (int Rank, int Index) b)
@@ -1052,6 +1329,8 @@ public sealed partial class StartMenuWindow : Window
     /// </summary>
     private void ApplyFilter()
     {
+        _rankQuery = SearchRank.Prepare(_query);
+
         // A tile sits either in its category or in the search results, never both.
         PinnedPanel.Children.Clear();
         foreach (PinSection section in _pinSections)
@@ -1060,6 +1339,8 @@ public sealed partial class StartMenuWindow : Window
         }
 
         bool searching = _query.Length > 0 || _filesMode;
+        SearchTabs.Visibility = searching ? Visibility.Visible : Visibility.Collapsed;
+        UpdateTabLook();
         PinnedHeader.Visibility = searching ? Visibility.Visible : Visibility.Collapsed;
         bool noPins = _pinTiles.Count == 0 && _folderTiles.Count == 0 && _drag is null;
         PinnedGroups.Visibility = searching || noPins ? Visibility.Collapsed : Visibility.Visible;
@@ -1147,6 +1428,14 @@ public sealed partial class StartMenuWindow : Window
                 ShowPreview(null);
                 ShowAppsNote(Strings.StartFilesHint, showFilesAction: false);
             }
+            else
+            {
+                // Old results belong to the last query or tab: drop them now, the new
+                // search fills the list when it lands (RunFileSearchAsync shows the same note).
+                FilesList.Items.Clear();
+                ShowPreview(null);
+                ShowAppsNote(Strings.SearchSearchingFiles, showFilesAction: false);
+            }
 
             return;
         }
@@ -1209,7 +1498,7 @@ public sealed partial class StartMenuWindow : Window
                 foreach ((int rank, SearchAction action) in SearchActions.Find(_host, _query))
                 {
                     order.Add((rank, _appRows.Count + actionRows.Count));
-                    actionRows.Add(CreateActionRow(action));
+                    actionRows.Add(ActionRow(action));
                 }
 
                 shown += actionRows.Count;
@@ -1256,6 +1545,15 @@ public sealed partial class StartMenuWindow : Window
         }
     }
 
+    /// <summary>The selected tab is bold; the other one dimmed.</summary>
+    private void UpdateTabLook()
+    {
+        AppsTabText.FontWeight = _filesMode ? FontWeights.Normal : FontWeights.SemiBold;
+        FilesTabText.FontWeight = _filesMode ? FontWeights.SemiBold : FontWeights.Normal;
+        AppsTabText.Opacity = _filesMode ? 0.65 : 1;
+        FilesTabText.Opacity = _filesMode ? 1 : 0.65;
+    }
+
     /// <summary>The note under the list (empty states), with the one-click files search while an app search found nothing.</summary>
     private void ShowAppsNote(string text, bool showFilesAction)
     {
@@ -1280,10 +1578,10 @@ public sealed partial class StartMenuWindow : Window
         SearchFilesAction.Visibility = Visibility.Collapsed;
     }
 
-    /// <summary>"Search files for this": the query becomes a files: search.</summary>
+    /// <summary>"Search files for this": the same query moves to the Files tab.</summary>
     private void OnSearchFilesActionClicked(object sender, RoutedEventArgs e)
     {
-        SearchInput.Text = "files:" + _query;
+        SwitchTab(files: true);
         SearchInput.Focus(FocusState.Programmatic);
     }
 
@@ -1391,6 +1689,18 @@ public sealed partial class StartMenuWindow : Window
         // The pointed (or keyboard-focused) file is the one previewed, with its actions.
         row.PointerEntered += (_, _) => ShowPreview(path);
         row.GotFocus += (_, _) => ShowPreview(path);
+        return row;
+    }
+
+    /// <summary>An action's row, kept between keystrokes: the same action gets the same row instead of a new one each time.</summary>
+    private Button ActionRow(SearchAction action)
+    {
+        if (!_actionRows.TryGetValue(action, out Button? row))
+        {
+            row = CreateActionRow(action);
+            _actionRows[action] = row;
+        }
+
         return row;
     }
 
@@ -3636,6 +3946,15 @@ public sealed partial class StartMenuWindow : Window
             Log.Warn("Start drag: Start could not be put back as it was.", ex);
         }
 
+        // Let go on Machitan's own desktop (Replace Explorer): the app becomes a desktop
+        // icon there; its Start entry stays.
+        if (apply && TryDropOnDesktop(drag.Press))
+        {
+            Log.Info("Start drag: " + drag.Press.Pin.Name + " put on the desktop.");
+            ApplyFilter();
+            return;
+        }
+
         if (tileSection is not null)
         {
             if (tileFolder is not null)
@@ -3664,6 +3983,46 @@ public sealed partial class StartMenuWindow : Window
 
         Log.Info("Start drag: put back.");
         ApplyFilter();
+    }
+
+    /// <summary>
+    /// The drag ended over Machitan's own desktop window: the app is added to the desktop
+    /// icons at the pointer (its Start entry is untouched). False when there is no own
+    /// desktop or the pointer is not on one.
+    /// </summary>
+    private bool TryDropOnDesktop(StartPress press)
+    {
+        OwnDesktop? desktop = _host.OwnDesktop;
+        if (desktop is null || !User32.GetCursorPos(out POINT at))
+        {
+            return false;
+        }
+
+        // The desktop is under the whole screen: the pointer must be outside Start itself.
+        PointInt32 origin = AppWindow.Position;
+        if (at.X >= origin.X && at.X < origin.X + AppWindow.Size.Width
+            && at.Y >= origin.Y && at.Y < origin.Y + AppWindow.Size.Height)
+        {
+            return false;
+        }
+
+        DesktopWindow? window = desktop.WindowAt(at.X, at.Y);
+        if (window is null)
+        {
+            return false;
+        }
+
+        RECT bounds = window.MonitorBounds;
+        DesktopIcon? icon = _host.DesktopIcons.Add(
+            press.Pin.LaunchTarget, window.Device, press.Pin.Name,
+            Math.Max(0, at.X - bounds.Left - 28), Math.Max(0, at.Y - bounds.Top - 14));
+        if (icon is null)
+        {
+            Log.Warn("Start drag: the desktop is full; " + press.Pin.Name + " was not added.");
+            return false;
+        }
+
+        return true;
     }
 
     // ---------------------------------------------------------------- icons

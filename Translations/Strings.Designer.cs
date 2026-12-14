@@ -5893,6 +5893,132 @@ namespace Machitan {
 
         /// <summary>
 
+        ///   Looks up a localized string similar to Corner radius.
+
+        /// </summary>
+
+        internal static string SetCorners {
+
+            get {
+
+                return ResourceManager.GetString("SetCorners", resourceCulture);
+
+            }
+
+        }
+
+        
+
+        /// <summary>
+
+        ///   Looks up a localized string similar to Automatic.
+
+        /// </summary>
+
+        internal static string SetCornersAuto {
+
+            get {
+
+                return ResourceManager.GetString("SetCornersAuto", resourceCulture);
+
+            }
+
+        }
+
+        
+
+        /// <summary>
+
+        ///   Looks up a localized string similar to Fully rounded.
+
+        /// </summary>
+
+        internal static string SetCornersFull {
+
+            get {
+
+                return ResourceManager.GetString("SetCornersFull", resourceCulture);
+
+            }
+
+        }
+
+        
+
+        /// <summary>
+
+        ///   Looks up a localized string similar to Large.
+
+        /// </summary>
+
+        internal static string SetCornersLarge {
+
+            get {
+
+                return ResourceManager.GetString("SetCornersLarge", resourceCulture);
+
+            }
+
+        }
+
+        
+
+        /// <summary>
+
+        ///   Looks up a localized string similar to Medium.
+
+        /// </summary>
+
+        internal static string SetCornersMedium {
+
+            get {
+
+                return ResourceManager.GetString("SetCornersMedium", resourceCulture);
+
+            }
+
+        }
+
+        
+
+        /// <summary>
+
+        ///   Looks up a localized string similar to Small.
+
+        /// </summary>
+
+        internal static string SetCornersSmall {
+
+            get {
+
+                return ResourceManager.GetString("SetCornersSmall", resourceCulture);
+
+            }
+
+        }
+
+        
+
+        /// <summary>
+
+        ///   Looks up a localized string similar to Square.
+
+        /// </summary>
+
+        internal static string SetCornersSquare {
+
+            get {
+
+                return ResourceManager.GetString("SetCornersSquare", resourceCulture);
+
+            }
+
+        }
+
+        
+
+        /// <summary>
+
         ///   Looks up a localized string similar to Cover.
 
         /// </summary>
@@ -14233,6 +14359,484 @@ namespace Machitan {
             get {
 
                 return ResourceManager.GetString("WxTypeMore", resourceCulture);
+
+            }
+
+        }
+
+        /// <summary>
+        ///   Looks up a localized string similar to Desktop.
+        /// </summary>
+
+        internal static string SetPageDesktop {
+
+            get {
+
+                return ResourceManager.GetString("SetPageDesktop", resourceCulture);
+
+            }
+
+        }
+
+        /// <summary>
+        ///   Looks up a localized string similar to Explorer.
+        /// </summary>
+
+        internal static string DtSectionExplorer {
+
+            get {
+
+                return ResourceManager.GetString("DtSectionExplorer", resourceCulture);
+
+            }
+
+        }
+
+        /// <summary>
+        ///   Looks up a localized string similar to Replace Explorer.
+        /// </summary>
+
+        internal static string DtReplaceExplorer {
+
+            get {
+
+                return ResourceManager.GetString("DtReplaceExplorer", resourceCulture);
+
+            }
+
+        }
+
+        /// <summary>
+        ///   Looks up a localized string similar to Machitan&apos;s own desktop, wallpaper and icons take over from Windows Explorer. File Explorer still opens folders on demand; turning this off, or exiting Machitan, brings Explorer back..
+        /// </summary>
+
+        internal static string DtReplaceExplorerDesc {
+
+            get {
+
+                return ResourceManager.GetString("DtReplaceExplorerDesc", resourceCulture);
+
+            }
+
+        }
+
+        /// <summary>
+        ///   Looks up a localized string similar to Wallpaper.
+        /// </summary>
+
+        internal static string DtSectionWallpaper {
+
+            get {
+
+                return ResourceManager.GetString("DtSectionWallpaper", resourceCulture);
+
+            }
+
+        }
+
+        /// <summary>
+        ///   Looks up a localized string similar to Wallpaper.
+        /// </summary>
+
+        internal static string DtWallpaper {
+
+            get {
+
+                return ResourceManager.GetString("DtWallpaper", resourceCulture);
+
+            }
+
+        }
+
+        /// <summary>
+        ///   Looks up a localized string similar to Plain colour.
+        /// </summary>
+
+        internal static string DtWallpaperNone {
+
+            get {
+
+                return ResourceManager.GetString("DtWallpaperNone", resourceCulture);
+
+            }
+
+        }
+
+        /// <summary>
+        ///   Looks up a localized string similar to Wallpaper ({0}).
+        /// </summary>
+
+        internal static string DtWallpaperFor {
+
+            get {
+
+                return ResourceManager.GetString("DtWallpaperFor", resourceCulture);
+
+            }
+
+        }
+
+        /// <summary>
+        ///   Looks up a localized string similar to Video wallpapers.
+        /// </summary>
+
+        internal static string DtWallpaperVideo {
+
+            get {
+
+                return ResourceManager.GetString("DtWallpaperVideo", resourceCulture);
+
+            }
+
+        }
+
+        /// <summary>
+        ///   Looks up a localized string similar to Play a video file as the wallpaper instead of a still picture..
+        /// </summary>
+
+        internal static string DtWallpaperVideoDesc {
+
+            get {
+
+                return ResourceManager.GetString("DtWallpaperVideoDesc", resourceCulture);
+
+            }
+
+        }
+
+        /// <summary>
+        ///   Looks up a localized string similar to Wallpaper per monitor.
+        /// </summary>
+
+        internal static string DtWallpaperPerMonitor {
+
+            get {
+
+                return ResourceManager.GetString("DtWallpaperPerMonitor", resourceCulture);
+
+            }
+
+        }
+
+        /// <summary>
+        ///   Looks up a localized string similar to Each screen gets its own wallpaper..
+        /// </summary>
+
+        internal static string DtWallpaperPerMonitorDesc {
+
+            get {
+
+                return ResourceManager.GetString("DtWallpaperPerMonitorDesc", resourceCulture);
+
+            }
+
+        }
+
+        /// <summary>
+        ///   Looks up a localized string similar to Wallpaper fit.
+        /// </summary>
+
+        internal static string DtWallpaperFit {
+
+            get {
+
+                return ResourceManager.GetString("DtWallpaperFit", resourceCulture);
+
+            }
+
+        }
+
+        /// <summary>
+        ///   Looks up a localized string similar to Fill.
+        /// </summary>
+
+        internal static string DtFitFill {
+
+            get {
+
+                return ResourceManager.GetString("DtFitFill", resourceCulture);
+
+            }
+
+        }
+
+        /// <summary>
+        ///   Looks up a localized string similar to Fit.
+        /// </summary>
+
+        internal static string DtFitFit {
+
+            get {
+
+                return ResourceManager.GetString("DtFitFit", resourceCulture);
+
+            }
+
+        }
+
+        /// <summary>
+        ///   Looks up a localized string similar to Stretch.
+        /// </summary>
+
+        internal static string DtFitStretch {
+
+            get {
+
+                return ResourceManager.GetString("DtFitStretch", resourceCulture);
+
+            }
+
+        }
+
+        /// <summary>
+        ///   Looks up a localized string similar to Center.
+        /// </summary>
+
+        internal static string DtFitCenter {
+
+            get {
+
+                return ResourceManager.GetString("DtFitCenter", resourceCulture);
+
+            }
+
+        }
+
+        /// <summary>
+        ///   Looks up a localized string similar to Tile.
+        /// </summary>
+
+        internal static string DtFitTile {
+
+            get {
+
+                return ResourceManager.GetString("DtFitTile", resourceCulture);
+
+            }
+
+        }
+
+        /// <summary>
+        ///   Looks up a localized string similar to Desktop icons.
+        /// </summary>
+
+        internal static string DtSectionIcons {
+
+            get {
+
+                return ResourceManager.GetString("DtSectionIcons", resourceCulture);
+
+            }
+
+        }
+
+        /// <summary>
+        ///   Looks up a localized string similar to Right-click the desktop to add file, folder or app icons, move them, or remove them. These icons are yours alone; Windows&apos; desktop icons are not used..
+        /// </summary>
+
+        internal static string DtIconsNote {
+
+            get {
+
+                return ResourceManager.GetString("DtIconsNote", resourceCulture);
+
+            }
+
+        }
+
+        /// <summary>
+        ///   Looks up a localized string similar to Open.
+        /// </summary>
+
+        internal static string DtIconOpen {
+
+            get {
+
+                return ResourceManager.GetString("DtIconOpen", resourceCulture);
+
+            }
+
+        }
+
+        /// <summary>
+        ///   Looks up a localized string similar to Remove.
+        /// </summary>
+
+        internal static string DtIconRemove {
+
+            get {
+
+                return ResourceManager.GetString("DtIconRemove", resourceCulture);
+
+            }
+
+        }
+
+        /// <summary>
+        ///   Looks up a localized string similar to Remove {0}.
+        /// </summary>
+
+        internal static string DtIconRemoveName {
+
+            get {
+
+                return ResourceManager.GetString("DtIconRemoveName", resourceCulture);
+
+            }
+
+        }
+
+        /// <summary>
+        ///   Looks up a localized string similar to Change wallpaper….
+        /// </summary>
+
+        internal static string DtChangeWallpaper {
+
+            get {
+
+                return ResourceManager.GetString("DtChangeWallpaper", resourceCulture);
+
+            }
+
+        }
+
+        /// <summary>
+        ///   Looks up a localized string similar to Add file or app icon….
+        /// </summary>
+
+        internal static string DtAddIcon {
+
+            get {
+
+                return ResourceManager.GetString("DtAddIcon", resourceCulture);
+
+            }
+
+        }
+
+        /// <summary>
+        ///   Looks up a localized string similar to Add folder icon….
+        /// </summary>
+
+        internal static string DtAddFolderIcon {
+
+            get {
+
+                return ResourceManager.GetString("DtAddFolderIcon", resourceCulture);
+
+            }
+
+        }
+
+        /// <summary>
+        ///   Looks up a localized string similar to Display settings.
+        /// </summary>
+
+        internal static string DtDisplaySettings {
+
+            get {
+
+                return ResourceManager.GetString("DtDisplaySettings", resourceCulture);
+
+            }
+
+        }
+
+        internal static string DtIconView {
+
+            get {
+
+                return ResourceManager.GetString("DtIconView", resourceCulture);
+
+            }
+
+        }
+
+        internal static string DtIconViewStacked {
+
+            get {
+
+                return ResourceManager.GetString("DtIconViewStacked", resourceCulture);
+
+            }
+
+        }
+
+        internal static string DtIconViewLine {
+
+            get {
+
+                return ResourceManager.GetString("DtIconViewLine", resourceCulture);
+
+            }
+
+        }
+
+        internal static string DtIconViewOnly {
+
+            get {
+
+                return ResourceManager.GetString("DtIconViewOnly", resourceCulture);
+
+            }
+
+        }
+
+        internal static string DtFolderUntitled {
+
+            get {
+
+                return ResourceManager.GetString("DtFolderUntitled", resourceCulture);
+
+            }
+
+        }
+
+        internal static string DtFolderName {
+
+            get {
+
+                return ResourceManager.GetString("DtFolderName", resourceCulture);
+
+            }
+
+        }
+
+        internal static string DtFolderRemove {
+
+            get {
+
+                return ResourceManager.GetString("DtFolderRemove", resourceCulture);
+
+            }
+
+        }
+
+        internal static string DtFolderRemoveName {
+
+            get {
+
+                return ResourceManager.GetString("DtFolderRemoveName", resourceCulture);
+
+            }
+
+        }
+
+        internal static string DtIconRemoveFromFolder {
+
+            get {
+
+                return ResourceManager.GetString("DtIconRemoveFromFolder", resourceCulture);
+
+            }
+
+        }
+
+        internal static string DtSave {
+
+            get {
+
+                return ResourceManager.GetString("DtSave", resourceCulture);
 
             }
 

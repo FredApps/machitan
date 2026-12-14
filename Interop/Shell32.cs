@@ -14,7 +14,13 @@ internal static partial class Shell32
     internal const uint ABM_SETPOS = 3;
     internal const uint ABM_GETSTATE = 4;
     internal const uint ABM_GETTASKBARPOS = 5;
+    internal const uint ABM_ACTIVATE = 6;
+    internal const uint ABM_GETAUTOHIDEBAH = 7;
+    internal const uint ABM_SETAUTOHIDEBAH = 8;
+    internal const uint ABM_WINDOWPOSCHANGED = 9;
     internal const uint ABM_SETSTATE = 10;
+    internal const uint ABM_GETAUTOHIDEBAR = 11;
+    internal const uint ABM_SETAUTOHIDEBAR = 12;
 
     internal const uint ABS_AUTOHIDE = 1;
 

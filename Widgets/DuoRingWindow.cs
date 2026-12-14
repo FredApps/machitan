@@ -930,8 +930,10 @@ public sealed partial class DuoRingWindow : CornerWidgetWindow
         }
 
         RECT ring = RingScreenRect();
-        if (ring.Width <= 0)
+        if (ring.Width <= 0 || ExplorerShell.Replaced)
         {
+            // With Explorer's shell gone its wallpaper COM server is gone too; the ring keeps
+            // the last judgement instead of failing every poll.
             return;
         }
 

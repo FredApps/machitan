@@ -123,6 +123,7 @@ internal sealed class SettingsStore
             _document["Theme"] = s.Theme.ToString();
             _document["TaskbarMode"] = s.TaskbarMode.ToString();
             _document["TaskbarSplit"] = s.TaskbarSplit.ToString();
+            _document["TaskbarCorners"] = s.TaskbarCorners.ToString();
             _document["PreviewStyle"] = s.PreviewStyle.ToString();
             _document["DockEdge"] = s.DockEdge.ToString();
             _document["DockAlignment"] = s.DockAlignment.ToString();
@@ -214,6 +215,14 @@ internal sealed class SettingsStore
             _document["StartButtonPicture"] = s.StartButtonPicture;
             _document["StartButtonPictureHover"] = s.StartButtonPictureHover;
             _document["StartButtonPicturePressed"] = s.StartButtonPicturePressed;
+            _document["ShowExperimental"] = s.ShowExperimental;
+            _document["ReplaceExplorer"] = s.ReplaceExplorer;
+            _document["DesktopWallpaper"] = s.DesktopWallpaper;
+            _document["DesktopWallpaperFit"] = s.DesktopWallpaperFit.ToString();
+            _document["DesktopWallpaperVideo"] = s.DesktopWallpaperVideo;
+            _document["DesktopWallpaperPerMonitor"] = s.DesktopWallpaperPerMonitor;
+            _document["DesktopWallpaperByMonitor"] = s.DesktopWallpaperByMonitor;
+            _document["DesktopIconView"] = s.DesktopIconView.ToString();
 
             string text = _document.ToJsonString(WriteOptions);
             AtomicFile.WriteAllText(AppPaths.SettingsFile, text);
@@ -326,6 +335,15 @@ internal sealed class SettingsStore
         else
         {
             NoteUnreadable(document, "TaskbarSplit");
+        }
+
+        if (TryEnum(document["TaskbarCorners"], out TaskbarCorners corners))
+        {
+            s.TaskbarCorners = corners;
+        }
+        else
+        {
+            NoteUnreadable(document, "TaskbarCorners");
         }
 
         if (TryEnum(document["PreviewStyle"], out PreviewStyle previews))
@@ -989,6 +1007,78 @@ internal sealed class SettingsStore
         else
         {
             NoteUnreadable(document, "StartButtonPicturePressed");
+        }
+
+        if (TryBool(document["ShowExperimental"], out bool showExperimental))
+        {
+            s.ShowExperimental = showExperimental;
+        }
+        else
+        {
+            NoteUnreadable(document, "ShowExperimental");
+        }
+
+        if (TryBool(document["ReplaceExplorer"], out bool replaceExplorer))
+        {
+            s.ReplaceExplorer = replaceExplorer;
+        }
+        else
+        {
+            NoteUnreadable(document, "ReplaceExplorer");
+        }
+
+        if (TryString(document["DesktopWallpaper"], out string desktopWallpaper))
+        {
+            s.DesktopWallpaper = desktopWallpaper;
+        }
+        else
+        {
+            NoteUnreadable(document, "DesktopWallpaper");
+        }
+
+        if (TryEnum(document["DesktopWallpaperFit"], out DesktopWallpaperFit wallpaperFit))
+        {
+            s.DesktopWallpaperFit = wallpaperFit;
+        }
+        else
+        {
+            NoteUnreadable(document, "DesktopWallpaperFit");
+        }
+
+        if (TryBool(document["DesktopWallpaperVideo"], out bool wallpaperVideo))
+        {
+            s.DesktopWallpaperVideo = wallpaperVideo;
+        }
+        else
+        {
+            NoteUnreadable(document, "DesktopWallpaperVideo");
+        }
+
+        if (TryBool(document["DesktopWallpaperPerMonitor"], out bool wallpaperPerMonitor))
+        {
+            s.DesktopWallpaperPerMonitor = wallpaperPerMonitor;
+        }
+        else
+        {
+            NoteUnreadable(document, "DesktopWallpaperPerMonitor");
+        }
+
+        if (TryString(document["DesktopWallpaperByMonitor"], out string wallpaperByMonitor))
+        {
+            s.DesktopWallpaperByMonitor = wallpaperByMonitor;
+        }
+        else
+        {
+            NoteUnreadable(document, "DesktopWallpaperByMonitor");
+        }
+
+        if (TryEnum(document["DesktopIconView"], out DesktopIconView iconView))
+        {
+            s.DesktopIconView = iconView;
+        }
+        else
+        {
+            NoteUnreadable(document, "DesktopIconView");
         }
 
         s.Normalize();

@@ -280,4 +280,12 @@ internal static unsafe partial class User32
     /// <summary>Takes a property off a window (each one set must go before the window does).</summary>
     [LibraryImport("user32.dll", StringMarshalling = StringMarshalling.Utf16)]
     internal static partial nint RemovePropW(nint hwnd, string name);
+
+    /// <summary>SPI_SETWORKAREA's action number (the const above is long; this is the UINT form).</summary>
+    internal const uint SPI_SETWORKAREA_UiAction = 0x002F;
+
+    /// <summary>Sets the work area of the monitor the rect is on (pvParam: RECT*).</summary>
+    [LibraryImport("user32.dll")]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    internal static unsafe partial bool SystemParametersInfoW(uint uiAction, uint uiParam, void* pvParam, uint fWinIni);
 }

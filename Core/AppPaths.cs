@@ -39,6 +39,12 @@ internal static class AppPaths
     /// <summary>Holds Explorer's taskbar state from before Machitan changed it.</summary>
     internal static string TaskbarStateFile { get; } = Path.Combine(DataFolder, "explorer-taskbar.state");
 
+    /// <summary>Icons the user put on Machitan's own desktop (desktop-icons.json).</summary>
+    internal static string DesktopIconsFile { get; } = Path.Combine(DataFolder, "desktop-icons.json");
+
+    /// <summary>Written while Machitan's own desktop replaced Explorer's shell: who must bring explorer.exe back.</summary>
+    internal static string ExplorerReplacedFile { get; } = Path.Combine(DataFolder, "explorer-replaced.txt");
+
     internal static void EnsureDataFolder()
     {
         Directory.CreateDirectory(DataFolder);

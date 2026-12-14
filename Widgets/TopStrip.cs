@@ -96,6 +96,23 @@ internal sealed class TopStrip : IDisposable
         Log.Info("Strip: " + thickness + " px kept free at the " + (_top ? "top" : "bottom") + " for the corner widgets and Dynaland.");
     }
 
+    /// <summary>
+    /// Drops and re-takes the reservation: Explorer's appbar list is empty after it restarts,
+    /// and while its taskbar is gone AppBarLocal keeps the strip instead.
+    /// </summary>
+    internal void Reregister()
+    {
+        if (!_registered)
+        {
+            return;
+        }
+
+        APPBARDATA data = NewData();
+        Shell32.SHAppBarMessage(Shell32.ABM_REMOVE, ref data);
+        _registered = false;
+        Set(_monitor, _thickness, _top);
+    }
+
     /// <summary>Gives the strip back. Safe to call when nothing is kept.</summary>
     internal void Release()
     {

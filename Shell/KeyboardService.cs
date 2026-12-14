@@ -71,6 +71,10 @@ internal sealed unsafe class KeyboardService
 
     private const int FirstHotkeyId = 0x4D00;
 
+    // Posted to the keyboard thread when hotkey ownership may have changed (Explorer's shell
+    // dying frees the shortcuts it owned, like Win+E; its return takes them back).
+    private const uint WmReregisterHotkeys = 0x8001;
+
     // The hook callback is static (Windows calls it directly), so its state is too.
     // Only one KeyboardService runs at a time (or the admin-keys helper's hook, in its process).
     private static DispatcherQueue? s_queue;
@@ -109,6 +113,7 @@ internal sealed unsafe class KeyboardService
     private readonly IReadOnlyList<HotkeyDefinition> _definitions;
     private readonly HotkeyState[] _states;
     private readonly ManualResetEventSlim _ready = new(false);
+    private readonly List<int> _registeredIds = new();
     private Thread? _thread;
     private uint _threadId;
     private int _hookError;
@@ -147,7 +152,8 @@ internal sealed unsafe class KeyboardService
         s_loneWinSink = () =>
         {
             Action? lone = s_onLoneWin;
-            queue.TryEnqueue(() =>
+            // High: a lone Win is a direct ask for Start; it must not wait behind ordinary UI work.
+            queue.TryEnqueue(DispatcherQueuePriority.High, () =>
             {
                 try
                 {
@@ -240,6 +246,19 @@ internal sealed unsafe class KeyboardService
         s_volumeKeySink = sink;
     }
 
+    /// <summary>
+    /// Drops every hotkey and asks Windows for them again on the keyboard thread. Needed when
+    /// Explorer's shell comes or goes: it owns shortcuts like Win+E, and a registration made
+    /// while it lived dies with it — without this, those keys stay dead until Machitan restarts.
+    /// </summary>
+    internal void Reregister()
+    {
+        if (_threadId != 0)
+        {
+            User32.PostThreadMessageW(_threadId, WmReregisterHotkeys, 0, 0);
+        }
+    }
+
     /// <summary>Removes the hook and the shortcuts. Safe to call more than once.</summary>
     internal void Stop()
     {
@@ -307,7 +326,6 @@ internal sealed unsafe class KeyboardService
     private void Run()
     {
         nint hook = 0;
-        var registeredIds = new List<int>();
         try
         {
             _threadId = Kernel32.GetCurrentThreadId();
@@ -327,12 +345,22 @@ internal sealed unsafe class KeyboardService
                 Log.Warn("Keyboard: the Windows key hook could not be installed (error " + _hookError + "); a lone Win key opens Windows' Start.");
             }
 
-            RegisterAll(registeredIds);
+            RegisterAll(_registeredIds);
             _ready.Set();
 
             while (User32.GetMessageW(out MSG message, 0, 0, 0) > 0)
             {
-                if (message.message == User32.WM_HOTKEY)
+                if (message.message == WmReregisterHotkeys)
+                {
+                    foreach (int id in _registeredIds)
+                    {
+                        User32.UnregisterHotKey(0, id);
+                    }
+
+                    _registeredIds.Clear();
+                    RegisterAll(_registeredIds);
+                }
+                else if (message.message == User32.WM_HOTKEY)
                 {
                     OnHotkey((int)message.wParam);
                 }
@@ -344,7 +372,7 @@ internal sealed unsafe class KeyboardService
         }
         finally
         {
-            foreach (int id in registeredIds)
+            foreach (int id in _registeredIds)
             {
                 User32.UnregisterHotKey(0, id);
             }

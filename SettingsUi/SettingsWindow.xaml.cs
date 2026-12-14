@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.Diagnostics;
 using System.Globalization;
+using System.Text.Json.Nodes;
 using Machitan.Config;
 using Machitan.Core;
 using Machitan.Interop;
@@ -134,13 +135,16 @@ public sealed partial class SettingsWindow : Window
 
     private string _page = SettingsPages.General;
     private bool _selecting;
+    private bool _showExperimental;
+
+    private bool ShowExperimental => _host.Settings.Current.ShowExperimental;
 
     /// <summary>The sidebar items and its search box; the first page shows.</summary>
     /// <summary>The sidebar items, in the current language (rebuilt when the language changes).</summary>
     private void BuildNavItems()
     {
         Nav.MenuItems.Clear();
-        foreach (SettingsPage page in SettingsPages.All())
+        foreach (SettingsPage page in SettingsPages.All(ShowExperimental))
         {
             Nav.MenuItems.Add(new NavigationViewItem
             {
@@ -237,7 +241,7 @@ public sealed partial class SettingsWindow : Window
             }
 
             // Nothing that fits says so (it opens nothing).
-            var items = new List<object>(SettingsPages.Find(sender.Text));
+            var items = new List<object>(SettingsPages.Find(sender.Text, ShowExperimental));
             if (items.Count == 0)
             {
                 items.Add(Strings.SetSearchNoPage);
@@ -251,7 +255,7 @@ public sealed partial class SettingsWindow : Window
             SettingsPage? page = args.ChosenSuggestion as SettingsPage;
             if (page is null && args.ChosenSuggestion is null)
             {
-                List<SettingsPage> found = SettingsPages.Find(args.QueryText);
+                List<SettingsPage> found = SettingsPages.Find(args.QueryText, ShowExperimental);
                 page = found.Count > 0 ? found[0] : null;
             }
 
@@ -300,6 +304,9 @@ public sealed partial class SettingsWindow : Window
         {
             case SettingsPages.Taskbar:
                 BuildTaskbarPage();
+                break;
+            case SettingsPages.Desktop:
+                BuildDesktopPage();
                 break;
             case SettingsPages.Start:
                 BuildStartPage();
@@ -379,6 +386,13 @@ public sealed partial class SettingsWindow : Window
 
         AddSection(Strings.SetStartup);
         AddCard(RunAtStartupRow());
+
+        AddSection(Strings.SetExperimental);
+        AddCard(ToggleRow(
+            Strings.SetShowExperimental,
+            string.Empty,
+            s => s.ShowExperimental,
+            (s, on) => s.ShowExperimental = on));
     }
 
     /// <summary>
@@ -546,7 +560,13 @@ public sealed partial class SettingsWindow : Window
                 2,
                 s => s.IconSize,
                 (s, v) => s.IconSize = (int)Math.Round(v),
-                v => ((int)Math.Round(v)).ToString(CultureInfo.InvariantCulture)));
+                v => ((int)Math.Round(v)).ToString(CultureInfo.InvariantCulture)),
+            ComboRow(
+                Strings.SetCorners,
+                string.Empty,
+                new[] { Strings.SetCornersAuto, Strings.SetCornersSquare, Strings.SetCornersSmall, Strings.SetCornersMedium, Strings.SetCornersLarge, Strings.SetCornersFull },
+                s => (int)s.TaskbarCorners,
+                (s, i) => s.TaskbarCorners = (TaskbarCorners)i));
 
         AddSection(Strings.SetSearch);
         AddCard(
@@ -587,6 +607,100 @@ public sealed partial class SettingsWindow : Window
                 s => s.WheelScrollStep,
                 (s, v) => s.WheelScrollStep = (int)Math.Round(v),
                 v => ((int)Math.Round(v)).ToString(CultureInfo.InvariantCulture)));
+    }
+
+    /// <summary>
+    /// Settings > Desktop: replacing Explorer with Machitan's own desktop, and its wallpaper
+    /// (one shared picture or video, or one per screen) and icons. The wallpaper and icon
+    /// rows only do something while Replace Explorer is on, so they grey out with it.
+    /// </summary>
+    private void BuildDesktopPage()
+    {
+        AddSection(Strings.DtSectionExplorer);
+        AddCard(ToggleRow(Strings.DtReplaceExplorer, Strings.DtReplaceExplorerDesc,
+            s => s.ReplaceExplorer, (s, on) => s.ReplaceExplorer = on));
+
+        AddSection(Strings.DtSectionWallpaper);
+        AddCard(EnabledWhen(ToggleRow(Strings.DtWallpaperVideo, Strings.DtWallpaperVideoDesc,
+            s => s.DesktopWallpaperVideo, (s, on) => s.DesktopWallpaperVideo = on), s => s.ReplaceExplorer));
+        AddCard(EnabledWhen(ToggleRow(Strings.DtWallpaperPerMonitor, Strings.DtWallpaperPerMonitorDesc,
+            s => s.DesktopWallpaperPerMonitor, (s, on) => s.DesktopWallpaperPerMonitor = on), s => s.ReplaceExplorer));
+        AddCard(EnabledWhen(ComboRow(Strings.DtWallpaperFit, string.Empty,
+            new[] { Strings.DtFitFill, Strings.DtFitFit, Strings.DtFitStretch, Strings.DtFitCenter, Strings.DtFitTile },
+            s => (int)s.DesktopWallpaperFit, (s, index) => s.DesktopWallpaperFit = (DesktopWallpaperFit)index), s => s.ReplaceExplorer));
+        AddCard(EnabledWhen(PictureRow(Strings.DtWallpaper, Strings.DtWallpaperNone, false,
+            s => s.DesktopWallpaper, (s, path) => s.DesktopWallpaper = path, WallpaperTypes), s => s.ReplaceExplorer));
+
+        List<DisplayMonitor> monitors;
+        try
+        {
+            monitors = User32.AllMonitors();
+        }
+        catch (Exception)
+        {
+            monitors = new List<DisplayMonitor>();
+        }
+
+        foreach (DisplayMonitor monitor in monitors)
+        {
+            string device = monitor.Device;
+            string name = device.StartsWith(@"\\.\", StringComparison.Ordinal) ? device[4..] : device;
+            AddCard(EnabledWhen(PictureRow(Fmt.F(Strings.DtWallpaperFor, name), Strings.DtWallpaperNone, false,
+                s => MonitorWallpaper(s, device),
+                (s, path) => SetMonitorWallpaper(s, device, path),
+                WallpaperTypes), s => s.ReplaceExplorer && s.DesktopWallpaperPerMonitor));
+        }
+
+        AddSection(Strings.DtSectionIcons);
+        AddCard(EnabledWhen(ComboRow(Strings.DtIconView, string.Empty,
+            new[] { Strings.DtIconViewStacked, Strings.DtIconViewLine, Strings.DtIconViewOnly },
+            s => (int)s.DesktopIconView, (s, index) => s.DesktopIconView = (DesktopIconView)index), s => s.ReplaceExplorer));
+        AddCard(TextRow(Strings.DtIconsNote, string.Empty));
+    }
+
+    /// <summary>This monitor's own wallpaper out of the per-monitor JSON map (empty: none set).</summary>
+    private static string MonitorWallpaper(ShellSettings settings, string device)
+    {
+        try
+        {
+            if (JsonNode.Parse(settings.DesktopWallpaperByMonitor) is JsonObject map
+                && map[device] is JsonValue value
+                && value.TryGetValue(out string? path))
+            {
+                return path ?? string.Empty;
+            }
+        }
+        catch (Exception)
+        {
+            // A hand-edited value that is not JSON reads as no per-monitor wallpaper.
+        }
+
+        return string.Empty;
+    }
+
+    /// <summary>Sets (or with an empty path clears) this monitor's wallpaper in the JSON map.</summary>
+    private static void SetMonitorWallpaper(ShellSettings settings, string device, string path)
+    {
+        JsonObject map;
+        try
+        {
+            map = JsonNode.Parse(settings.DesktopWallpaperByMonitor) as JsonObject ?? new JsonObject();
+        }
+        catch (Exception)
+        {
+            map = new JsonObject();
+        }
+
+        if (path.Length == 0)
+        {
+            map.Remove(device);
+        }
+        else
+        {
+            map[device] = path;
+        }
+
+        settings.DesktopWallpaperByMonitor = map.Count == 0 ? string.Empty : map.ToJsonString();
     }
 
     private void BuildStartPage()
@@ -643,7 +757,7 @@ public sealed partial class SettingsWindow : Window
     /// instead), Choose picture and Remove. <paramref name="turnsOn"/>: choosing one also turns
     /// "My own pictures" on (the normal picture: without it nothing changes on the bar).
     /// </summary>
-    private Grid PictureRow(string label, string noneText, bool turnsOn, Func<ShellSettings, string> read, Action<ShellSettings, string> write)
+    private Grid PictureRow(string label, string noneText, bool turnsOn, Func<ShellSettings, string> read, Action<ShellSettings, string> write, IReadOnlyList<string>? types = null)
     {
         var preview = new Image { Width = 36, Height = 24, Stretch = Stretch.Uniform };
         AutomationProperties.SetAccessibilityView(preview, AccessibilityView.Raw);
@@ -724,7 +838,7 @@ public sealed partial class SettingsWindow : Window
                     ViewMode = Windows.Storage.Pickers.PickerViewMode.Thumbnail,
                     SuggestedStartLocation = Windows.Storage.Pickers.PickerLocationId.PicturesLibrary,
                 };
-                foreach (string type in PictureTypes)
+                foreach (string type in types ?? PictureTypes)
                 {
                     picker.FileTypeFilter.Add(type);
                 }
@@ -784,6 +898,13 @@ public sealed partial class SettingsWindow : Window
 
     /// <summary>The picture files the Start button can show.</summary>
     private static readonly string[] PictureTypes = { ".png", ".jpg", ".jpeg", ".bmp", ".gif", ".ico" };
+
+    /// <summary>The files the own desktop's wallpaper can be: stills and, with the video toggle, videos too.</summary>
+    private static readonly string[] WallpaperTypes =
+    {
+        ".png", ".jpg", ".jpeg", ".bmp", ".gif", ".ico", ".webp", ".tif", ".tiff", ".svg",
+        ".mp4", ".mov", ".mkv", ".avi", ".wmv", ".webm", ".m4v", ".mpg", ".mpeg",
+    };
 
     /// <summary>
     /// The buttons next to Start's power button: each with its icon, on or off, and dragged

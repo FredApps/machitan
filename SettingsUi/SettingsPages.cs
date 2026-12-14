@@ -22,6 +22,7 @@ internal static class SettingsPages
 {
     internal const string General = "general";
     internal const string Taskbar = "taskbar";
+    internal const string Desktop = "desktop";
     internal const string Start = "start";
     internal const string Widgets = "widgets";
     internal const string Board = "board";
@@ -31,13 +32,24 @@ internal static class SettingsPages
     internal const string Privacy = "privacy";
     internal const string About = "about";
 
-    /// <summary>Every page, in the sidebar's order (names in the current language).</summary>
-    internal static SettingsPage[] All()
+    /// <summary>
+    /// Every page, in the sidebar's order (names in the current language). The Desktop page is
+    /// experimental: it only shows while Settings > General > Show experimental options is on.
+    /// </summary>
+    internal static SettingsPage[] All(bool showExperimental = true)
     {
-        return new[]
+        var pages = new List<SettingsPage>
         {
-            new SettingsPage(General, Strings.SetPageGeneral, 0xE713),
-            new SettingsPage(Taskbar, Strings.SetPageTaskbar, 0xE71D),
+            new(General, Strings.SetPageGeneral, 0xE713),
+            new(Taskbar, Strings.SetPageTaskbar, 0xE71D),
+        };
+        if (showExperimental)
+        {
+            pages.Add(new SettingsPage(Desktop, Strings.SetPageDesktop, 0xE8A1));
+        }
+
+        pages.AddRange(new[]
+        {
             new SettingsPage(Start, Strings.SetPageStart, 0xE80F),
             new SettingsPage(Widgets, Strings.SetPageWidgets, 0xE823),
             new SettingsPage(Board, Strings.SetPageBoard, 0xF246),
@@ -46,13 +58,14 @@ internal static class SettingsPages
             new SettingsPage(Shortcuts, Strings.SetPageShortcuts, 0xE765),
             new SettingsPage(Privacy, Strings.SetPagePrivacy, 0xE72E),
             new SettingsPage(About, Strings.SetPageAbout, 0xE946),
-        };
+        });
+        return pages.ToArray();
     }
 
-    /// <summary>The page with this key, or null.</summary>
+    /// <summary>The page with this key, or null. Hidden pages still answer: a deep link (the desktop's wallpaper row) can open one.</summary>
     internal static SettingsPage? Named(string key)
     {
-        foreach (SettingsPage page in All())
+        foreach (SettingsPage page in All(showExperimental: true))
         {
             if (page.Key == key)
             {
@@ -64,7 +77,7 @@ internal static class SettingsPages
     }
 
     /// <summary>The pages whose names fit <paramref name="query"/> (anywhere in the name), best fit first (SearchRank); equal fits keep the sidebar's order.</summary>
-    internal static List<SettingsPage> Find(string query)
+    internal static List<SettingsPage> Find(string query, bool showExperimental = true)
     {
         var found = new List<SettingsPage>();
         string text = query.Trim();
@@ -74,10 +87,11 @@ internal static class SettingsPages
         }
 
         var ranked = new List<(int Rank, int Index, SettingsPage Page)>();
-        SettingsPage[] pages = All();
+        SearchRank.Query rankQuery = SearchRank.Prepare(text);
+        SettingsPage[] pages = All(showExperimental);
         for (int i = 0; i < pages.Length; i++)
         {
-            int rank = SearchRank.Of(pages[i].Name, text);
+            int rank = SearchRank.Of(pages[i].Name, in rankQuery);
             if (rank != SearchRank.NoMatch)
             {
                 ranked.Add((rank, i, pages[i]));

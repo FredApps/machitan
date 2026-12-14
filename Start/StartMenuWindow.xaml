@@ -34,8 +34,8 @@
         </Grid.Resources>
         <Grid x:Name="Layout" ColumnSpacing="8" RowSpacing="8">
             <Grid.ColumnDefinitions>
-                <ColumnDefinition Width="376" />
-                <ColumnDefinition Width="276" />
+                <ColumnDefinition Width="376*" />
+                <ColumnDefinition Width="276*" />
             </Grid.ColumnDefinitions>
             <Grid.RowDefinitions>
                 <RowDefinition Height="56" />
@@ -205,13 +205,48 @@
                         <RowDefinition Height="*" />
                         <RowDefinition Height="Auto" />
                     </Grid.RowDefinitions>
-                    <TextBlock
-                        x:Name="AppsHeader"
-                        Margin="8,0,0,0"
-                        CharacterSpacing="60"
-                        FontWeight="SemiBold"
-                        Opacity="0.75"
-                        Style="{StaticResource CaptionTextBlockStyle}" />
+                    <Grid Margin="8,0,0,0">
+                        <TextBlock
+                            x:Name="AppsHeader"
+                            CharacterSpacing="60"
+                            FontWeight="SemiBold"
+                            Opacity="0.75"
+                            Style="{StaticResource CaptionTextBlockStyle}" />
+                        <!--  While searching: Apps (apps and actions) or Files (the file search).  -->
+                        <StackPanel
+                            x:Name="SearchTabs"
+                            HorizontalAlignment="Right"
+                            Orientation="Horizontal"
+                            Spacing="2"
+                            Visibility="Collapsed">
+                            <Button
+                                x:Name="AppsTab"
+                                Height="26"
+                                MinHeight="0"
+                                MinWidth="0"
+                                Padding="10,0,10,0"
+                                AutomationProperties.AutomationId="StartAppsTab"
+                                Background="Transparent"
+                                BorderThickness="0"
+                                Click="OnAppsTabClicked"
+                                CornerRadius="13">
+                                <TextBlock x:Name="AppsTabText" Style="{StaticResource CaptionTextBlockStyle}" />
+                            </Button>
+                            <Button
+                                x:Name="FilesTab"
+                                Height="26"
+                                MinHeight="0"
+                                MinWidth="0"
+                                Padding="10,0,10,0"
+                                AutomationProperties.AutomationId="StartFilesTab"
+                                Background="Transparent"
+                                BorderThickness="0"
+                                Click="OnFilesTabClicked"
+                                CornerRadius="13">
+                                <TextBlock x:Name="FilesTabText" Style="{StaticResource CaptionTextBlockStyle}" />
+                            </Button>
+                        </StackPanel>
+                    </Grid>
                     <!--
                         One scrolling list for Most used + All apps (or the ranked search
                         results); a second one for file results. Both virtualize: only the

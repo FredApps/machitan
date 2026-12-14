@@ -176,7 +176,7 @@ public sealed partial class BarWindow
             _shapes.Clear();
             _regionSignature = string.Empty;
 
-            double pillRadius = PillHeightDip() / 2;
+            double pillRadius = TaskbarRadius();
 
             SearchPlace place = settings.SearchMode == SearchMode.Hidden ? SearchPlace.WithStart : settings.SearchPlace;
             _searchInApps = place != SearchPlace.WithStart;
@@ -297,7 +297,7 @@ public sealed partial class BarWindow
                     grid.Children.Add(apps);
                     grid.Children.Add(end);
 
-                    main = MakeSegment(grid, ClassicRadiusDip, stretch: true);
+                    main = MakeSegment(grid, pillRadius, stretch: true);
                     break;
                 }
 
@@ -429,6 +429,26 @@ public sealed partial class BarWindow
         }
 
         return all;
+    }
+
+    /// <summary>
+    /// The bar segments' corner radius (Settings > Taskbar > Corners). Auto keeps each mode's
+    /// own look: 16 DIP in Classic, a capsule in the pill modes. The hover boxes of the bar's
+    /// buttons stay concentric with it (ButtonRadius).
+    /// </summary>
+    private double TaskbarRadius()
+    {
+        ShellSettings settings = _host.Settings.Current;
+        return settings.TaskbarCorners switch
+        {
+            TaskbarCorners.Auto => settings.TaskbarMode == TaskbarMode.Classic ? ClassicRadiusDip : PillHeightDip() / 2,
+            TaskbarCorners.Full => PillHeightDip() / 2,
+            TaskbarCorners.Square => 0,
+            TaskbarCorners.Small => 4,
+            TaskbarCorners.Medium => 8,
+            TaskbarCorners.Large => ClassicRadiusDip,
+            _ => ClassicRadiusDip,
+        };
     }
 
     /// <summary>A segment: its fill (acrylic or a translucent colour) with the content on top.</summary>
@@ -626,7 +646,7 @@ public sealed partial class BarWindow
     private double ButtonRadius(double buttonHeight, double buttonWidth)
     {
         double pill = PillHeightDip();
-        double pillRadius = _host.Settings.Current.TaskbarMode == TaskbarMode.Classic ? ClassicRadiusDip : pill / 2;
+        double pillRadius = TaskbarRadius();
         double gap = Math.Max((pill - buttonHeight) / 2, 0);
         double most = Math.Min(buttonHeight, buttonWidth) / 2;
         return Math.Max(Math.Min(pillRadius - gap, most), 4);
@@ -899,7 +919,7 @@ public sealed partial class BarWindow
         if (mode == TaskbarMode.Classic)
         {
             row.HorizontalAlignment = AlignmentOf(_host.Settings.Current.DockAlignment);
-            return MakeSegment(row, ClassicRadiusDip, stretch: true);
+            return MakeSegment(row, pillRadius, stretch: true);
         }
 
         return MakeSegment(row, pillRadius, stretch: false);
@@ -1486,8 +1506,14 @@ public sealed partial class BarWindow
             return;
         }
 
-        // The desktop window ("Program Manager"): shown as it is, every app window see-through.
-        nint desktopWindow = User32.FindWindow("Progman", null);
+        // The desktop window: Machitan's own while it has Explorer's job, else Progman
+        // ("Program Manager"): shown as it is, every app window see-through.
+        nint desktopWindow = _host.OwnDesktop?.PrimaryHandle ?? 0;
+        if (desktopWindow == 0)
+        {
+            desktopWindow = User32.FindWindow("Progman", null);
+        }
+
         if (desktopWindow == 0)
         {
             Log.Warn("Peek at the desktop: the desktop window was not found.");

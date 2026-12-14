@@ -49,7 +49,6 @@ internal static class EntryPoint
                 return AdminKeys.SetUpForInstaller();
             }
 
-<<<<<<< Updated upstream
             if (args.Length > 0 && string.Equals(args[0], EnergySaverSpike.Argument, StringComparison.OrdinalIgnoreCase))
             {
                 EnergySaverSpike.Run(args);
@@ -66,12 +65,12 @@ internal static class EntryPoint
             {
                 NearbySharingSpike.Run(args);
                 return 0;
-=======
+            }
+
             if (args.Length > 0 && string.Equals(args[0], Machitan.Shell.ExplorerShell.ElevatedArgument, StringComparison.OrdinalIgnoreCase))
             {
                 // Started as administrator by the DesktopShell task; no UI at all.
                 return Machitan.Shell.ExplorerShell.RunElevated();
->>>>>>> Stashed changes
             }
 
             if (HasArgument(args, ExitSignal.Argument))

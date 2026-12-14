@@ -150,7 +150,7 @@ internal static class SearchActions
         };
 
         // Machitan's Settings pages, in the sidebar's order: each opens Settings at that page.
-        foreach (SettingsPage page in SettingsPages.All())
+        foreach (SettingsPage page in SettingsPages.All(settings.ShowExperimental))
         {
             string key = page.Key;
             list.Add(new SearchAction(page.Name, Strings.SearchActMachitanSettings, page.Glyph, _ => host.OpenSettings(key)) { IsMachitanPage = true });

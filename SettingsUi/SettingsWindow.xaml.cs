@@ -153,6 +153,7 @@ public sealed partial class SettingsWindow : Window
 
     private void BuildNavigation()
     {
+        _showExperimental = ShowExperimental;
         BuildNavItems();
 
         Nav.AutoSuggestBox = BuildSearchBox();
@@ -2396,6 +2397,48 @@ public sealed partial class SettingsWindow : Window
         _refreshing = true;
         try
         {
+            if (ShowExperimental != _showExperimental)
+            {
+                // The Desktop page came or went: rebuild the sidebar and search, keep the
+                // selection on a page that is still listed (a hidden one falls back to General).
+                _showExperimental = ShowExperimental;
+                BuildNavItems();
+                Nav.AutoSuggestBox = BuildSearchBox();
+
+                bool stillThere = false;
+                _selecting = true;
+                try
+                {
+                    foreach (object item in Nav.MenuItems)
+                    {
+                        if (item is NavigationViewItem { Tag: string tag } && tag == _page)
+                        {
+                            Nav.SelectedItem = item;
+                            stillThere = true;
+                        }
+                    }
+                }
+                finally
+                {
+                    _selecting = false;
+                }
+
+                if (!stillThere)
+                {
+                    _selecting = true;
+                    try
+                    {
+                        Nav.SelectedItem = Nav.MenuItems.Count > 0 ? Nav.MenuItems[0] : null;
+                    }
+                    finally
+                    {
+                        _selecting = false;
+                    }
+
+                    ShowPage(SettingsPages.General);
+                }
+            }
+
             if (_builtDark != IsDark())
             {
                 // Card colours depend on the theme: rebuild the page, keeping the scroll position.

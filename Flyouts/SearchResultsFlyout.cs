@@ -513,7 +513,7 @@ public sealed partial class SearchResultsFlyout : FlyoutWindow
         _listBox.VerticalAlignment = toBar;
         _previewBox.VerticalAlignment = toBar;
 
-        double scale = Scale();
+        double scale = ScaleForWindow(Host.PopupBarHandle);
         int pad = (int)Math.Round(PadDip * scale);
         int gap = (int)Math.Round(GapToBarDip * scale);
         int width = (int)Math.Round((contentWidth + (2 * PadDip)) * scale);

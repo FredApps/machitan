@@ -126,6 +126,9 @@ internal sealed class SettingsStore
             _document["TaskbarCorners"] = s.TaskbarCorners.ToString();
             _document["PreviewStyle"] = s.PreviewStyle.ToString();
             _document["DockEdge"] = s.DockEdge.ToString();
+            _document["BarDisplay"] = s.BarDisplay;
+            _document["DynalandDisplay"] = s.DynalandDisplay;
+            _document["IndicatorDisplay"] = s.IndicatorDisplay;
             _document["DockAlignment"] = s.DockAlignment.ToString();
             _document["BarSize"] = s.BarSize;
             _document["IconSize"] = s.IconSize;
@@ -576,12 +579,16 @@ internal sealed class SettingsStore
 
         if (TryString(document["QuickTilesHidden"], out string quickTilesHidden))
         {
-            s.QuickTilesHidden = quickTilesHidden;
+            s.QuickTilesHidden = ShellSettings.AddNewHiddenQuickTiles(quickTileOrder, quickTilesHidden);
         }
         else
         {
             NoteUnreadable(document, "QuickTilesHidden");
         }
+
+        ReadString(document, "BarDisplay", value => s.BarDisplay = value);
+        ReadString(document, "DynalandDisplay", value => s.DynalandDisplay = value);
+        ReadString(document, "IndicatorDisplay", value => s.IndicatorDisplay = value);
 
         if (TryString(document["QuickSliderOrder"], out string quickSliderOrder))
         {
@@ -1201,6 +1208,18 @@ internal sealed class SettingsStore
         }
 
         return false;
+    }
+
+    private static void ReadString(JsonObject document, string name, Action<string> apply)
+    {
+        if (TryString(document[name], out string value))
+        {
+            apply(value);
+        }
+        else
+        {
+            NoteUnreadable(document, name);
+        }
     }
 
     private static bool TryBool(JsonNode? node, out bool value)

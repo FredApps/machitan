@@ -15,6 +15,7 @@ internal static unsafe partial class EnergySaverSpike
     private const ulong EnergySaverOverride = 0x41C6013DA3BC3075; // WNF_PO_ENERGY_SAVER_OVERRIDE
     private static readonly Guid EnergySaverStatusGuid = new("550E8400-E29B-41D4-A716-446655440000");
     private static int _observedState = (int)EnergySaverState.Unknown;
+    private static readonly Lock Gate = new();
 
     internal static void Run(string[] args)
     {
@@ -34,7 +35,7 @@ internal static unsafe partial class EnergySaverSpike
 
         try
         {
-            Probe(toggle);
+            Sample(requested: null, toggle: toggle, diagnostic: true);
         }
         catch (Exception ex)
         {
@@ -42,53 +43,82 @@ internal static unsafe partial class EnergySaverSpike
         }
     }
 
-    private static void Probe(bool toggle)
+    internal static SwitchState ReadState() => Sample(null, false, false);
+
+    internal static bool Set(bool on) => Sample(on, false, true) == (on ? SwitchState.On : SwitchState.Off);
+
+    private static SwitchState Sample(bool? requested, bool toggle, bool diagnostic)
     {
+        lock (Gate)
+        {
+            return Probe(requested, toggle, diagnostic);
+        }
+    }
+
+    private static SwitchState Probe(bool? requested, bool toggle, bool diagnostic)
+    {
+        Volatile.Write(ref _observedState, (int)EnergySaverState.Unknown);
         Guid setting = EnergySaverStatusGuid;
         var recipient = new NotificationRecipient { Callback = &OnEnergySaverStatus, Context = 0 };
         nint registration = 0;
         uint registerError = PowerSettingRegisterNotification(&setting, DeviceNotifyCallback, &recipient, &registration);
         if (registerError != 0)
         {
-            Log.Warn($"Energy saver spike: status registration failed (Win32 {registerError}). No change attempted.");
-            return;
+            if (diagnostic)
+            {
+                Log.Warn($"Energy saver: status registration failed (Win32 {registerError}). No change attempted.");
+            }
+
+            return SwitchState.Unavailable;
         }
 
         try
         {
-            EnergySaverState before = WaitForState(expectedOn: null);
+            EnergySaverState before = WaitForState(expectedOn: null, timeoutMs: diagnostic ? 5000 : 350);
             if (before == EnergySaverState.Unknown)
             {
-                Log.Warn("Energy saver spike: no valid initial status in 5 seconds. No change attempted.");
-                return;
+                if (diagnostic)
+                {
+                    Log.Warn("Energy saver: no valid initial status in 5 seconds. No change attempted.");
+                }
+
+                return SwitchState.Unavailable;
             }
 
-            Log.Info($"Energy saver spike: before={before}.");
-            if (!toggle)
+            if (diagnostic)
             {
-                return;
+                Log.Info($"Energy saver: before={before}.");
+            }
+
+            bool wasOn = before != EnergySaverState.Off;
+            bool requestOn = requested ?? !wasOn;
+            if ((!toggle && !requested.HasValue) || requestOn == wasOn)
+            {
+                return wasOn ? SwitchState.On : SwitchState.Off;
             }
 
             // Request the manual override; the power policy can still decide the effective state.
-            bool requestOn = before == EnergySaverState.Off;
             uint overrideValue = requestOn ? 1u : 2u;
             int result = RtlPublishWnfStateData(EnergySaverOverride, 0, &overrideValue, sizeof(uint), 0);
             Log.Info($"Energy saver spike: requested={(requestOn ? "On" : "Off")}; NTSTATUS=0x{result:X8}.");
             if (result < 0)
             {
                 Log.Warn("Energy saver spike: Windows rejected the request. No retry.");
-                return;
+                return SwitchState.Unavailable;
             }
 
-            EnergySaverState after = WaitForState(requestOn);
+            EnergySaverState after = WaitForState(requestOn, timeoutMs: 5000);
             if (after != EnergySaverState.Unknown && (after != EnergySaverState.Off) == requestOn)
             {
                 Log.Info($"Energy saver spike: after={after}; effective change observed.");
+                return requestOn ? SwitchState.On : SwitchState.Off;
             }
             else
             {
                 Log.Warn($"Energy saver spike: after={after}; requested effective change not confirmed in 5 seconds.");
             }
+
+            return SwitchState.Unavailable;
         }
         finally
         {
@@ -100,13 +130,13 @@ internal static unsafe partial class EnergySaverSpike
         }
     }
 
-    private static EnergySaverState WaitForState(bool? expectedOn)
+    private static EnergySaverState WaitForState(bool? expectedOn, int timeoutMs)
     {
         var wait = Stopwatch.StartNew();
         while (true)
         {
             var state = (EnergySaverState)Volatile.Read(ref _observedState);
-            if (wait.ElapsedMilliseconds >= 5000
+            if (wait.ElapsedMilliseconds >= timeoutMs
                 || (state != EnergySaverState.Unknown
                     && (!expectedOn.HasValue || (state != EnergySaverState.Off) == expectedOn.Value)))
             {

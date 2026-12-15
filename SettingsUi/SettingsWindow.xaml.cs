@@ -518,6 +518,7 @@ public sealed partial class SettingsWindow : Window
                 new[] { Strings.SetBottom, Strings.SetTop },
                 s => (int)s.DockEdge,
                 (s, i) => s.DockEdge = (DockEdge)i),
+            MonitorRow(Strings.SetPrimaryDisplay, s => s.BarDisplay, (s, name) => s.BarDisplay = name),
             ComboRow(
                 Strings.SetAlignment,
                 string.Empty,
@@ -1190,6 +1191,7 @@ public sealed partial class SettingsWindow : Window
 
     private void BuildWidgetsPage()
     {
+        AddCard(MonitorRow(Strings.SetFollowBarDisplay, s => s.IndicatorDisplay, (s, name) => s.IndicatorDisplay = name));
         AddSection(Strings.SetInfoLine);
         AddCard(
             ToggleRow(
@@ -1339,6 +1341,7 @@ public sealed partial class SettingsWindow : Window
                 CardPreview.DynalandPosition,
                 s => (int)s.DynalandPosition,
                 (s, i) => s.DynalandPosition = (DynalandPosition)i),
+            MonitorRow(Strings.SetFollowBarDisplay, s => s.DynalandDisplay, (s, name) => s.DynalandDisplay = name),
             CardPickerRow(
                 Strings.SetShape,
                 string.Empty,
@@ -1804,6 +1807,64 @@ public sealed partial class SettingsWindow : Window
         var toggle = new ToggleSwitch { OnContent = Strings.On, OffContent = Strings.Off, MinWidth = 0, IsEnabled = false, IsOn = read(_host.Settings.Current) };
         AutomationProperties.SetName(toggle, Fmt.F(Strings.SetNotBuiltName, label));
         return Row(label, string.Empty, toggle);
+    }
+
+    private Grid MonitorRow(string defaultChoice, Func<ShellSettings, string> read, Action<ShellSettings, string> write)
+    {
+        var combo = new ComboBox { MinWidth = 160 };
+        AutomationProperties.SetName(combo, Strings.SetDisplay);
+        var choices = new List<string>();
+        bool loading = false;
+
+        void Refresh()
+        {
+            loading = true;
+            try
+            {
+                string current = read(_host.Settings.Current);
+                choices.Clear();
+                combo.Items.Clear();
+                choices.Add(string.Empty);
+                combo.Items.Add(defaultChoice);
+                choices.Add(ShellSettings.AllDisplays);
+                combo.Items.Add(Strings.SetDisplayAll);
+                foreach (User32.SpikeDisplay display in User32.EnumerateSpikeDisplays())
+                {
+                    string name = ShellSettings.NormalizeDisplay(ScreenPlacementSpike.ShortName(display.Name));
+                    if (name.Length > 0 && !choices.Contains(name))
+                    {
+                        choices.Add(name);
+                        combo.Items.Add(display.Primary ? Fmt.F(Strings.SetDisplayPrimaryName, name) : name);
+                    }
+                }
+
+                if (!choices.Contains(current))
+                {
+                    choices.Add(current);
+                    combo.Items.Add(Fmt.F(Strings.SetDisplayDisconnected, current));
+                }
+
+                combo.SelectedIndex = choices.IndexOf(current);
+            }
+            finally
+            {
+                loading = false;
+            }
+        }
+
+        Refresh();
+        _refreshers.Add(Refresh);
+        combo.DropDownOpened += (_, _) => Refresh();
+        combo.SelectionChanged += (_, _) =>
+        {
+            if (!loading && !_refreshing && combo.SelectedIndex >= 0 && combo.SelectedIndex < choices.Count)
+            {
+                string name = choices[combo.SelectedIndex];
+                _host.Settings.Update(s => write(s, name));
+            }
+        };
+
+        return Row(Strings.SetDisplay, Strings.SetDisplayNote, combo);
     }
 
     private Grid ComboRow(string label, string description, string[] choices, Func<ShellSettings, int> read, Action<ShellSettings, int> write)

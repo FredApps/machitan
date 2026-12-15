@@ -20,8 +20,8 @@ internal static class PopupPlacement
     /// </summary>
     internal static RectInt32 BesideBar(ShellHost host, int width, int height, int pad, int gap)
     {
-        RectInt32 screen = DisplayArea.Primary.OuterBounds;
-        RECT bar = host.BarRect;
+        RECT bar = host.PopupBarRect;
+        RectInt32 screen = bar.Width > 0 ? ScreenOf(bar) : DisplayArea.Primary.OuterBounds;
         ShellSettings settings = host.Settings.Current;
         bool top = settings.DockEdge == DockEdge.Top;
 
@@ -53,8 +53,8 @@ internal static class PopupPlacement
     /// </summary>
     internal static RectInt32 BesideBarFrom(ShellHost host, int left, int width, int height, int pad, int gap)
     {
-        RectInt32 screen = DisplayArea.Primary.OuterBounds;
-        RECT bar = host.BarRect;
+        RECT bar = host.PopupBarRect;
+        RectInt32 screen = bar.Width > 0 ? ScreenOf(bar) : DisplayArea.Primary.OuterBounds;
         bool top = host.Settings.Current.DockEdge == DockEdge.Top;
         int y = bar.Width > 0
             ? (top ? bar.Bottom + gap - pad : bar.Top - gap - height + pad)
@@ -94,7 +94,7 @@ internal static class PopupPlacement
         return Clamp(screen, x, y, width, height);
     }
 
-    private static RectInt32 ScreenOf(RECT rect)
+    internal static RectInt32 ScreenOf(RECT rect)
     {
         var probe = new RectInt32(rect.Left, rect.Top, Math.Max(1, rect.Width), Math.Max(1, rect.Height));
         return DisplayArea.GetFromRect(probe, DisplayAreaFallback.Primary).OuterBounds;

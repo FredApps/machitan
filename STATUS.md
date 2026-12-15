@@ -1314,6 +1314,32 @@ Sam's screenshot showed Machitan's bar on top of Explorer's visible taskbar, wit
 - **Hardening kept in `Shell/ExplorerTaskbar.cs`:** if the taskbar state file cannot be saved, hiding still proceeds, and the original taskbar state is kept in memory for a same-process restore.
 - Diagnostic attempts with a temporary manifest trustInfo block and temporary Log/Program sentinels were reverted; none are in the working tree. Both Debug and the earlier Release builds were 0 warnings, 0 errors.
 
+### Ship the proven controls and monitor placement (2026-12-15, v0.9.5)
+
+**Status: unbuilt delivery.** Baseline: `test` at `b41e442bc1f5da9aaa5379c5efeb932cf31a899b`.
+
+- Win+A > Edit > Add: Energy saver, Night light, Nearby sharing on Windows 11 24H2 or later. Hidden by default, including on upgrades. Nearby sharing switches only Off and My devices only; a confirmed Everyone nearby or Family devices state stays on and locked. The old launch probes still work separately.
+- Saved Display settings: Taskbar for the bar, Dynaland for the island, Widgets for both indicators together. Default placement is unchanged. Explicit selections use Windows display names, fall back to primary when unavailable, and are tried again on reconnect. The optional free-edge strip stays on the bar's display and only accounts for surfaces on that display.
+- The bar retries a failed work-area reservation after a short delay and drops its old reservation on a move. The optional strip re-registers on a monitor change. Sidebar edge-hover no longer triggers from past the edge on another display.
+- Test with Replace Explorer off. One bar, no new per-monitor full-screen policy, and no changes to the experimental desktop replacement.
+
+### All displays (2026-12-15, v0.9.5)
+
+**Status: Windows build and two-monitor F5 not run for this change.**
+
+- Settings > Taskbar, Dynaland and Widgets each offer **All displays**. Choose them independently. Widgets mirrors the enabled info line and status ring together. Existing default and single-display choices stay available.
+- Mirrored surfaces are interactive windows at each display's scale. The taskbar copies share the same pins, running apps and layout. Start, search, task previews and the tray box open from the bar that invoked them. Clicking either info line opens the calendar next to that line.
+- Each bar keeps its own work-area reservation when auto-hide is off. The optional free-edge strip and cover remain on the main bar's display only. The original windows own the system hooks; the experimental Replace Explorer desktop was not changed.
+- Test with two extended displays at different scaling. Switch only one surface to All displays, then all three. Try both bars' clicks, maximize on both monitors, unplug/reconnect, change the primary display, turn mirroring off, restart, and exit.
+- Delivery gate: English and Indonesian UI strings, no fake data, no new animation or packages. R-35 NOT RUN: needs a Windows build and F5.
+
+#### Follow-up: keep the edge clear on both displays (v0.9.5)
+
+- Sam's screenshot showed maximised File Explorer underneath Dynaland and the corner indicators on the second display. The bar had its own reservation there, but the optional free-edge strip was still limited to the main bar's display.
+- **Settings > Edge strip > Keep the edge clear** now reserves the free edge on each display that shows Dynaland or a corner indicator there. It uses that display's DPI, takes the tallest required height on that edge, and gives the space back as the display or widget goes away. The optional cover and the maximised-window checks follow the same strip.
+- The setting stays off when the user turns it off. The old multimonitor diagnostic and experimental Replace Explorer paths keep their previous behavior.
+- Offline display-plan checks passed; Windows build and the two-display File Explorer test are not run (R-35 NOT RUN).
+
 ## Before v0.9.2 (history, short)
 
 The details are in `CHANGELOG-old.md`, by date.

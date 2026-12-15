@@ -22,6 +22,7 @@ internal sealed class AppBarHost
     private int _thickness;
     private RECT? _granted;
     private long _lastSetTick;
+    private long _retryAfter;
 
     internal AppBarHost(nint hwnd, uint callbackMessage)
     {
@@ -41,10 +42,18 @@ internal sealed class AppBarHost
     /// </summary>
     internal RECT? Reserve(uint edge, RECT monitor, int thickness, bool force, bool checkMonitor)
     {
-        if (!force && (_registered || (checkMonitor && _monitor.Width > 0))
+        if (!force && _registered && _granted.HasValue
             && edge == _edge && thickness == _thickness && monitor.SameAs(_monitor))
         {
             return _granted;
+        }
+
+        // ABM_REMOVE can synchronously queue another placement. Let it settle, then let
+        // the existing heal timer retry instead of caching a failed grant indefinitely.
+        if (!_registered && edge == _edge && thickness == _thickness && monitor.SameAs(_monitor)
+            && Environment.TickCount64 < _retryAfter)
+        {
+            return null;
         }
 
         if (!_registered)
@@ -99,7 +108,7 @@ internal sealed class AppBarHost
         if (granted is null)
         {
             Release();
-            Log.Warn("Multi-monitor spike: Explorer did not grant a bar strip on the requested display; the bar is placed without a reservation.");
+            Log.Warn("Monitor placement: Explorer did not grant a bar strip on the requested display; the bar is placed without a reservation.");
         }
 
         _edge = edge;
@@ -107,6 +116,7 @@ internal sealed class AppBarHost
         _thickness = thickness;
         _granted = granted;
         _lastSetTick = Environment.TickCount64;
+        _retryAfter = granted.HasValue ? 0 : _lastSetTick + 500;
         return _granted;
     }
 
@@ -133,6 +143,7 @@ internal sealed class AppBarHost
     {
         _monitor = default;
         _granted = null;
+        _retryAfter = 0;
         if (!_registered)
         {
             return;
@@ -145,7 +156,7 @@ internal sealed class AppBarHost
         Log.Info("AppBar released.");
     }
 
-    private static bool IsOnMonitor(RECT strip, RECT monitor)
+    internal static bool IsOnMonitor(RECT strip, RECT monitor)
     {
         return strip.Width > 0 && strip.Height > 0
             && strip.Left >= monitor.Left && strip.Right <= monitor.Right

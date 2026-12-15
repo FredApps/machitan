@@ -368,6 +368,7 @@ public sealed partial class StartMenuWindow : Window
         }
         else
         {
+            _host.UsePopupBar(null);
             Open();
         }
     }
@@ -614,7 +615,8 @@ public sealed partial class StartMenuWindow : Window
     /// </summary>
     private void PlaceAboveBar()
     {
-        double scale = Scale();
+        uint anchorDpi = User32.GetDpiForWindow(_host.PopupBarHandle);
+        double scale = anchorDpi == 0 ? Scale() : anchorDpi / 96.0;
         int pad = (int)Math.Round(PadDip * scale);
         int gap = (int)Math.Round(GapToBarDip * scale);
         int width = (int)Math.Round((_menuWidthDip + (2 * PadDip)) * scale);
@@ -624,7 +626,7 @@ public sealed partial class StartMenuWindow : Window
         {
             int x = rect.X + _placeOffset.X;
             int y = rect.Y + _placeOffset.Y;
-            if (User32.TryGetWorkArea(_hwnd, out RECT area))
+            if (User32.TryGetWorkArea(_host.PopupBarHandle, out RECT area))
             {
                 x = Math.Clamp(x, area.Left, Math.Max(area.Left, area.Right - rect.Width));
                 y = Math.Clamp(y, area.Top, Math.Max(area.Top, area.Bottom - rect.Height));

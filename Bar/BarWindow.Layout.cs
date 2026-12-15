@@ -554,6 +554,7 @@ public sealed partial class BarWindow
             ClearSelection();
             if (_host.StartMenu is { } menu)
             {
+                _host.UsePopupBar(this);
                 menu.Toggle();
             }
             else if (!KeyChord.SendCtrlEsc())
@@ -630,6 +631,7 @@ public sealed partial class BarWindow
     {
         if (_host.StartMenu is { } menu)
         {
+            _host.UsePopupBar(this);
             menu.Open();
         }
         else if (!KeyChord.SendWin('S'))
@@ -1162,6 +1164,7 @@ public sealed partial class BarWindow
                     return;
                 }
 
+                _host.UsePopupBar(this);
                 _host.ToggleTrayBox(ScreenRectOf(chevron));
             };
             _trayChevron = chevron;

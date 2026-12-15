@@ -40,26 +40,42 @@ internal static class NightLightSpike
             return;
         }
 
+        _ = Apply(toggle, requested: null, diagnostic: true);
+    }
+
+    internal static SwitchState ReadState() => Apply(false, null, false);
+
+    internal static bool Set(bool on) => Apply(false, on, true) == (on ? SwitchState.On : SwitchState.Off);
+
+    private static SwitchState Apply(bool toggle, bool? requested, bool diagnostic)
+    {
         try
         {
             using RegistryKey? readKey = Registry.CurrentUser.OpenSubKey(NightLightStateKey, writable: false);
             byte[]? original = ReadNightLightData(readKey);
             if (original is null || !TryReadNightLightState(original, out NightLightRecord current))
             {
-                Log.Warn("Night light spike: state is missing or its format is not recognized. No change attempted.");
-                return;
+                if (diagnostic)
+                {
+                    Log.Warn("Night light: state is missing or its format is not recognized. No change attempted.");
+                }
+
+                return SwitchState.Unavailable;
             }
 
             if (current.UsableFlag == false)
             {
-                Log.Warn("Night light spike: Windows marks Night light unavailable. No change attempted.");
-                return;
+                return SwitchState.Unavailable;
             }
 
-            Log.Info($"Night light spike: before={(current.IsOn ? "On" : "Off")}.");
-            if (!toggle)
+            if (diagnostic)
             {
-                return;
+                Log.Info($"Night light: before={(current.IsOn ? "On" : "Off")}.");
+            }
+
+            if ((!toggle && !requested.HasValue) || requested == current.IsOn)
+            {
+                return current.IsOn ? SwitchState.On : SwitchState.Off;
             }
 
             byte[] updated = BuildNightLightToggle(current, DateTimeOffset.UtcNow);
@@ -67,7 +83,7 @@ internal static class NightLightSpike
             if (writeKey is null || ReadNightLightData(writeKey) is not byte[] latest || !latest.AsSpan().SequenceEqual(original))
             {
                 Log.Warn("Night light spike: state disappeared or changed before the write. No change attempted.");
-                return;
+                return SwitchState.Unavailable;
             }
 
             writeKey.SetValue("Data", updated, RegistryValueKind.Binary);
@@ -78,6 +94,7 @@ internal static class NightLightSpike
                 && after.UsableFlag != false && after.IsOn != current.IsOn)
             {
                 Log.Info($"Night light spike: registry readback={(after.IsOn ? "On" : "Off")}; check the Windows switch and screen tint.");
+                return after.IsOn ? SwitchState.On : SwitchState.Off;
             }
             else
             {
@@ -86,8 +103,13 @@ internal static class NightLightSpike
         }
         catch (Exception ex)
         {
-            Log.Warn($"Night light spike: probe stopped: {ex.GetType().Name} (0x{ex.HResult:X8}). No retry.");
+            if (diagnostic)
+            {
+                Log.Warn($"Night light: operation stopped: {ex.GetType().Name} (0x{ex.HResult:X8}). No retry.");
+            }
         }
+
+        return SwitchState.Unavailable;
     }
 
     private static byte[]? ReadNightLightData(RegistryKey? key)

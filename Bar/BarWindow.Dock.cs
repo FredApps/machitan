@@ -558,7 +558,7 @@ public sealed partial class BarWindow
     {
         if (sender is Button { Tag: DockButtonParts parts } button && !IsAutoHidden && !IsDragging && button.XamlRoot is not null)
         {
-            _host.HoverDockItem(parts.Item, ScreenRectOf(button));
+            _host.HoverDockItem(this, parts.Item, ScreenRectOf(button));
         }
     }
 

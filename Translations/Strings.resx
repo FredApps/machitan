@@ -1495,6 +1495,12 @@
 
   </data>
 
+  <data name="QsEnergySaver" xml:space="preserve">
+
+    <value>Energy saver</value>
+
+  </data>
+
   <data name="QsHotspot" xml:space="preserve">
 
     <value>Mobile hotspot</value>
@@ -1510,6 +1516,24 @@
   <data name="QsMute" xml:space="preserve">
 
     <value>Mute</value>
+
+  </data>
+
+  <data name="QsNearbySharing" xml:space="preserve">
+
+    <value>Nearby sharing</value>
+
+  </data>
+
+  <data name="QsNearbySharingNote" xml:space="preserve">
+
+    <value>Switches between Off and My devices only. Use Windows Settings for other modes.</value>
+
+  </data>
+
+  <data name="QsNightLight" xml:space="preserve">
+
+    <value>Night light</value>
 
   </data>
 
@@ -2225,6 +2249,36 @@
 
   </data>
 
+  <data name="SetDisplay" xml:space="preserve">
+
+    <value>Display</value>
+
+  </data>
+
+  <data name="SetDisplayAll" xml:space="preserve">
+
+    <value>All displays</value>
+
+  </data>
+
+  <data name="SetDisplayDisconnected" xml:space="preserve">
+
+    <value>{0} (disconnected)</value>
+
+  </data>
+
+  <data name="SetDisplayNote" xml:space="preserve">
+
+    <value>If this display is disconnected, Machitan uses the primary display.</value>
+
+  </data>
+
+  <data name="SetDisplayPrimaryName" xml:space="preserve">
+
+    <value>{0} (primary)</value>
+
+  </data>
+
   <data name="SetDragHelp" xml:space="preserve">
 
     <value>Drag to move it. Alt+Up or Alt+Down moves it with the keyboard.</value>
@@ -2324,6 +2378,12 @@
   <data name="SetFindName" xml:space="preserve">
 
     <value>Find this place and use it for the weather</value>
+
+  </data>
+
+  <data name="SetFollowBarDisplay" xml:space="preserve">
+
+    <value>Follow the bar</value>
 
   </data>
 
@@ -2818,6 +2878,12 @@
   <data name="SetPreviewsAs" xml:space="preserve">
 
     <value>Show previews as</value>
+
+  </data>
+
+  <data name="SetPrimaryDisplay" xml:space="preserve">
+
+    <value>Primary display</value>
 
   </data>
 
@@ -5202,19 +5268,19 @@
 
   <data name="DtChangeWallpaper" xml:space="preserve">
 
-    <value>Change wallpaper…</value>
+    <value>Change wallpaper&#x2026;</value>
 
   </data>
 
   <data name="DtAddIcon" xml:space="preserve">
 
-    <value>Add file or app icon…</value>
+    <value>Add file or app icon&#x2026;</value>
 
   </data>
 
   <data name="DtAddFolderIcon" xml:space="preserve">
 
-    <value>Add folder icon…</value>
+    <value>Add folder icon&#x2026;</value>
 
   </data>
 

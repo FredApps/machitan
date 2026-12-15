@@ -195,6 +195,7 @@ public sealed partial class QuickSettingsFlyout : FlyoutWindow
         _togglePoll.Tick += (_, _) =>
         {
             ShowToggles();
+            _ = RefreshProvenTilesAsync();
             ShowBattery();
             TickWifiPage();
         };
@@ -224,6 +225,7 @@ public sealed partial class QuickSettingsFlyout : FlyoutWindow
 
     /// <summary>Opens by the status ring while it is shown (the ring's own click still goes to Windows).</summary>
     private protected override Machitan.Interop.RECT? WidgetAnchor => Host.StatusRingRect();
+    private protected override nint WidgetAnchorHandle => Host.StatusRingHandle;
 
     private protected override void OnHiding()
     {
@@ -392,6 +394,9 @@ public sealed partial class QuickSettingsFlyout : FlyoutWindow
             "AirplaneMode" => QuickToggle.AirplaneMode,
             "MobileHotspot" => QuickToggle.MobileHotspot,
             "LiveCaptions" => QuickToggle.LiveCaptions,
+            "EnergySaver" => QuickToggle.EnergySaver,
+            "NightLight" => QuickToggle.NightLight,
+            "NearbySharing" => QuickToggle.NearbySharing,
             _ => null,
         };
     }
@@ -405,6 +410,9 @@ public sealed partial class QuickSettingsFlyout : FlyoutWindow
             "AirplaneMode" => (AirplaneGlyph, Strings.QsAirplaneMode),
             "MobileHotspot" => (HotspotGlyph, Strings.QsHotspot),
             "LiveCaptions" => (CaptionsGlyph, Strings.QsLiveCaptions),
+            "EnergySaver" => (0xE8BE, Strings.QsEnergySaver),
+            "NightLight" => (0xE708, Strings.QsNightLight),
+            "NearbySharing" => (0xE72D, Strings.QsNearbySharing),
             CastId => (CastGlyph, Strings.QsCast),
             _ => (ProjectGlyph, Strings.QsProject),
         };
@@ -516,6 +524,11 @@ public sealed partial class QuickSettingsFlyout : FlyoutWindow
         button.VerticalContentAlignment = VerticalAlignment.Center;
         button.CornerRadius = new CornerRadius(SmallRadius);
         AutomationProperties.SetName(button, label);
+        if (toggle == QuickToggle.NearbySharing)
+        {
+            AutomationProperties.SetHelpText(button, Strings.QsNearbySharingNote);
+            ToolTipService.SetToolTip(button, Strings.QsNearbySharingNote);
+        }
 
         // What the tile shows: the button, or for Wi-Fi the switch and the chevron side by side.
         FrameworkElement shown = button;
@@ -909,6 +922,33 @@ public sealed partial class QuickSettingsFlyout : FlyoutWindow
         ShowWifiSwitch();
     }
 
+    private bool _readingProvenTiles;
+
+    private async Task RefreshProvenTilesAsync()
+    {
+        if (_readingProvenTiles)
+        {
+            return;
+        }
+
+        _readingProvenTiles = true;
+        try
+        {
+            foreach (QuickToggle toggle in new[] { QuickToggle.EnergySaver, QuickToggle.NightLight, QuickToggle.NearbySharing })
+            {
+                if (IsOpen && _tiles.ContainsKey(toggle) && !_busy.Contains(toggle))
+                {
+                    await _toggles.RefreshProvenAsync(toggle);
+                    ShowToggle(toggle);
+                }
+            }
+        }
+        finally
+        {
+            _readingProvenTiles = false;
+        }
+    }
+
     /// <summary>A switch's state as Windows has it now, and whether what was asked of Windows is still being done.</summary>
     private (SwitchState State, bool Waiting) ReadSwitch(QuickToggle toggle)
     {
@@ -916,7 +956,7 @@ public sealed partial class QuickSettingsFlyout : FlyoutWindow
         bool waiting = _busy.Contains(toggle);
         if (_waiting.TryGetValue(toggle, out (bool On, long Until) asked))
         {
-            if ((state == SwitchState.On) == asked.On || Environment.TickCount64 > asked.Until)
+            if (state == (asked.On ? SwitchState.On : SwitchState.Off) || Environment.TickCount64 > asked.Until)
             {
                 _waiting.Remove(toggle);
             }
@@ -943,13 +983,13 @@ public sealed partial class QuickSettingsFlyout : FlyoutWindow
         }
 
         (SwitchState state, bool waiting) = ReadSwitch(toggle);
-        bool on = state == SwitchState.On;
+        bool on = state is SwitchState.On or SwitchState.OnLocked;
         if (tile.Button.IsChecked != on)
         {
             tile.Button.IsChecked = on;
         }
 
-        tile.Button.IsEnabled = state != SwitchState.Unavailable && !waiting;
+        tile.Button.IsEnabled = (state is SwitchState.On or SwitchState.Off) && !waiting;
         if (toggle == QuickToggle.WiFi)
         {
             ShowWifiChevron(on);

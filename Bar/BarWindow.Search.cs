@@ -98,6 +98,7 @@ public sealed partial class BarWindow
                 _host.SearchResults.MenuClosed += OnResultsMenuClosed;
             }
 
+            _host.UsePopupBar(this);
             _host.CloseOtherPopups(_host.SearchResults);
             if (!WindowActivator.BringToFront(_hwnd) && User32.GetForegroundWindow() != _hwnd)
             {

@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.Globalization;
 using System.Text;
+using Machitan.Bar;
 using Machitan.Config;
 using Machitan.Core;
 using Machitan.Interop;
@@ -10,7 +11,6 @@ using Machitan.Visuals;
 using Microsoft.UI;
 using Microsoft.UI.Dispatching;
 using Microsoft.UI.Text;
-using Microsoft.UI.Windowing;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Automation;
 using Microsoft.UI.Xaml.Controls;
@@ -101,6 +101,7 @@ public sealed partial class PreviewWindow : FlyoutWindow
     private RECT _pendingButton;
     private string? _groupKey;
     private RECT _button;
+    internal BarWindow? AnchorBar { get; private set; }
     private bool _pointerInside;
     private string _pictureSignature = string.Empty;
     private bool _listShown;
@@ -237,7 +238,7 @@ public sealed partial class PreviewWindow : FlyoutWindow
     }
 
     /// <summary>The pointer rests on a dock button (its place on screen in physical pixels).</summary>
-    internal void HoverStart(DockItem item, RECT button)
+    internal void HoverStart(BarWindow bar, DockItem item, RECT button)
     {
         _hideTimer.Stop();
         if (item.Group is null || item.Group.Windows.Count == 0)
@@ -251,10 +252,11 @@ public sealed partial class PreviewWindow : FlyoutWindow
 
         _pendingItem = item;
         _pendingButton = button;
+        AnchorBar = bar;
         if (IsOpen)
         {
             // Back on the same app's button: keep what is showing. Another app: switch now.
-            if (!string.Equals(_groupKey, item.Group.Key, StringComparison.OrdinalIgnoreCase))
+            if (!string.Equals(_groupKey, item.Group.Key, StringComparison.OrdinalIgnoreCase) || !_button.SameAs(button))
             {
                 Show(item.Group.Key, button);
             }
@@ -275,6 +277,10 @@ public sealed partial class PreviewWindow : FlyoutWindow
         {
             RestartHideTimer();
         }
+        else
+        {
+            AnchorBar = null;
+        }
     }
 
     private protected override void OnHiding()
@@ -287,6 +293,7 @@ public sealed partial class PreviewWindow : FlyoutWindow
         EndPeek(putBack: true);
         _pointerInside = false;
         _groupKey = null;
+        AnchorBar = null;
         ReleasePictures();
     }
 
@@ -532,8 +539,8 @@ public sealed partial class PreviewWindow : FlyoutWindow
         _listShown = false;
         _listBox.Visibility = Visibility.Collapsed;
         _strip.Visibility = Visibility.Visible;
-        double scale = Scale();
-        RectInt32 screen = DisplayArea.Primary.OuterBounds;
+        double scale = ScaleForWindow(AnchorBar?.Handle ?? 0);
+        RectInt32 screen = PopupPlacement.ScreenOf(button);
         double room = (screen.Width / scale) - (2 * ScreenMarginDip) - (2 * PadDip);
 
         // As wide as possible, down to a minimum; past that, a "+N more" card.
@@ -678,14 +685,14 @@ public sealed partial class PreviewWindow : FlyoutWindow
     /// <summary>Puts the window (content of this size in DIP) above the button, or below it for a top bar, on the screen.</summary>
     private void PlaceAbove(RECT button, double contentWidth, double contentHeight)
     {
-        double scale = Scale();
-        RectInt32 screen = DisplayArea.Primary.OuterBounds;
+        double scale = ScaleForWindow(AnchorBar?.Handle ?? 0);
+        RectInt32 screen = PopupPlacement.ScreenOf(button);
         int width = (int)Math.Round((contentWidth + (2 * PadDip)) * scale);
         int height = (int)Math.Round((contentHeight + (2 * PadDip)) * scale);
         int pad = (int)Math.Round(PadDip * scale);
         int gap = (int)Math.Round(GapToBarDip * scale);
 
-        RECT bar = Host.BarRect;
+        RECT bar = AnchorBar?.BarScreenRect ?? button;
         bool top = Host.Settings.Current.DockEdge == DockEdge.Top;
         int x = ((button.Left + button.Right) / 2) - (width / 2);
         int y = top ? bar.Bottom + gap - pad : bar.Top - gap - height + pad;

@@ -220,6 +220,7 @@ public sealed partial class DynalandWindow : Window
     private static readonly FontFamily IconFont = new("Segoe Fluent Icons, Segoe MDL2 Assets");
 
     private readonly ShellHost _host;
+    private readonly string? _fixedDisplay;
     private readonly nint _hwnd;
     private readonly Grid _root;
 
@@ -582,9 +583,10 @@ public sealed partial class DynalandWindow : Window
     private bool _accentLogged;
     private bool _privacyLogged;
 
-    internal DynalandWindow(ShellHost host)
+    internal DynalandWindow(ShellHost host, string? fixedDisplay = null)
     {
         _host = host;
+        _fixedDisplay = fixedDisplay;
         Title = "Machitan Dynaland";
         _stageWidth = WidthSetting();
         _maxCollapsedWidth = Math.Round(MaxCollapsedWidth * WidthRatio);
@@ -1559,6 +1561,7 @@ public sealed partial class DynalandWindow : Window
 
     /// <summary>True while on screen.</summary>
     internal bool IsShown => _shown;
+    internal RECT PlacementMonitor { get; private set; }
 
     /// <summary>Where the pill is on screen now (physical pixels), for custom mode's badge; null when hidden.</summary>
     internal RECT? BadgeRect => _shown && !_closed ? PillScreenRect(_pill) : null;
@@ -1675,15 +1678,19 @@ public sealed partial class DynalandWindow : Window
             RECT monitor;
             RECT edges;
             double scale;
-            bool sharesBarMonitor = true;
-            if (_host.MonitorSpike is { } spike && spike.Dynaland.TryPrepare(_hwnd, out User32.SpikeDisplay display, out scale))
+            if (_host.HasMonitorPlacement && _host.TryPlaceOnDisplay(_hwnd, out User32.SpikeDisplay display, out scale, dynaland: true, fixedDisplay: _fixedDisplay))
             {
                 monitor = display.Bounds;
-                sharesBarMonitor = _host.BarMonitorBounds.SameAs(monitor);
-                edges = sharesBarMonitor ? monitor : display.Work;
+                edges = _host.BarOnDisplay(monitor) is not null ? monitor : display.Work;
             }
             else
             {
+                if (_fixedDisplay is not null)
+                {
+                    HideUnplacedCopy();
+                    return;
+                }
+
                 if (!User32.TryGetMonitorRect(near, out monitor))
                 {
                     return;
@@ -1706,9 +1713,9 @@ public sealed partial class DynalandWindow : Window
             // floats just past it, as an island (a notch cannot hang from the bar).
             int x = monitor.Left + ((monitor.Width - width) / 2);
             bool atBottom = !_host.DynalandOnTop();
-            RECT barRect = _host.BarRect;
+            RECT barRect = _host.BarOnDisplay(monitor)?.BarScreenRect ?? default;
             int clearance = (int)Math.Round(8 * scale);
-            bool barHere = sharesBarMonitor && _host.BarOnEdge(top: !atBottom);
+            bool barHere = barRect.Width > 0 && atBottom == (_host.Settings.Current.DockEdge != DockEdge.Top);
             bool pastBar = barHere
                 && barRect.Left < x + width - pad + clearance
                 && barRect.Right > x + pad - clearance;
@@ -1726,18 +1733,20 @@ public sealed partial class DynalandWindow : Window
             ZoneInBarBand = barHere && !pastBar ? (centre - zoneHalf, centre + zoneHalf) : null;
 
             int y;
+            RECT? strip = _host.StripOn(monitor, top: !atBottom);
             if (atBottom)
             {
-                int bottomEdge = pastBar ? Math.Min(edges.Bottom, barRect.Top) : edges.Bottom;
+                int bottomEdge = strip?.Bottom ?? (pastBar ? Math.Min(edges.Bottom, barRect.Top) : edges.Bottom);
                 y = bottomEdge + pad - height;
             }
             else
             {
-                int topEdge = pastBar ? Math.Max(edges.Top, barRect.Bottom) : edges.Top;
+                int topEdge = strip?.Top ?? (pastBar ? Math.Max(edges.Top, barRect.Bottom) : edges.Top);
                 y = topEdge - pad;
             }
             var rect = new RECT { Left = x, Top = y, Right = x + width, Bottom = y + height };
-            if (rect.SameAs(_placed) && (_host.MonitorSpike is null
+            PlacementMonitor = monitor;
+            if (rect.SameAs(_placed) && (!_host.HasMonitorPlacement
                 || (User32.GetWindowRect(_hwnd, out RECT current) && rect.SameAs(current))))
             {
                 return;
@@ -1745,16 +1754,33 @@ public sealed partial class DynalandWindow : Window
 
             if (!User32.SetWindowPos(_hwnd, User32.HWND_TOPMOST, x, y, width, height, User32.SWP_NOACTIVATE))
             {
+                HideUnplacedCopy();
                 Log.Warn("Dynaland: Windows refused the window position.");
                 return;
             }
 
             _placed = rect;
             _cutter.Invalidate();
+            if (_fixedDisplay is not null && !User32.IsWindowVisible(_hwnd))
+            {
+                AppWindow.Show(false);
+            }
         }
         catch (Exception ex)
         {
+            HideUnplacedCopy();
             Log.Error("Dynaland: placing it failed.", ex);
+        }
+    }
+
+    private void HideUnplacedCopy()
+    {
+        if (_fixedDisplay is not null)
+        {
+            _placed = default;
+            PlacementMonitor = default;
+            ZoneInBarBand = null;
+            User32.ShowWindow(_hwnd, User32.SW_HIDE);
         }
     }
 
@@ -2273,7 +2299,11 @@ public sealed partial class DynalandWindow : Window
 
     private void UpdateVisibility()
     {
-        bool want = _started && !_closed && _host.Settings.Current.EnableDynaland && !_host.FullScreenAppInFront;
+        ShellSettings settings = _host.Settings.Current;
+        bool fullScreen = settings.DynalandDisplay == ShellSettings.AllDisplays && _host.MonitorSpike is null
+            ? _host.FullScreenOnDisplay(PlacementMonitor) : _host.FullScreenAppInFront;
+        bool want = _started && !_closed && settings.EnableDynaland && !fullScreen
+            && (_fixedDisplay is null || settings.DynalandDisplay == ShellSettings.AllDisplays);
         if (want == _shown)
         {
             return;
@@ -2282,7 +2312,10 @@ public sealed partial class DynalandWindow : Window
         _shown = want;
 
         // The volume keys are Machitan's only while Dynaland is there to show the level.
-        _host.VolumeKeys.SetDynalandShown(want);
+        if (_fixedDisplay is null)
+        {
+            _host.VolumeKeys.SetDynalandShown(want);
+        }
 
         // Windows' notifications are read only while Dynaland is on screen.
         _notes.Active = want;
@@ -2305,13 +2338,16 @@ public sealed partial class DynalandWindow : Window
             _volumePoll.Start();
             _placed = default;
             Place();
-            AppWindow.Show(false);
-            User32.SetWindowPos(_hwnd, User32.HWND_TOPMOST, 0, 0, 0, 0,
-                User32.SWP_NOMOVE | User32.SWP_NOSIZE | User32.SWP_NOACTIVATE);
+            if (_fixedDisplay is null)
+            {
+                AppWindow.Show(false);
+                KeepOnTop();
+            }
             Refresh();
         }
         else
         {
+            ZoneInBarBand = null;
             _volumePoll.Stop();
             CollapseNow();
             User32.ShowWindow(_hwnd, User32.SW_HIDE);
@@ -2553,7 +2589,7 @@ public sealed partial class DynalandWindow : Window
             DispatcherQueue.TryEnqueue(() =>
             {
                 _placed = default;
-                if (_host.MonitorSpike is not null)
+                if (_host.HasMonitorPlacement)
                 {
                     _host.LayoutCorners();
                 }
@@ -5258,7 +5294,7 @@ public sealed partial class DynalandWindow : Window
     /// </summary>
     private void UpdateFlyouts()
     {
-        if (_closed)
+        if (_closed || _fixedDisplay is not null)
         {
             return;
         }

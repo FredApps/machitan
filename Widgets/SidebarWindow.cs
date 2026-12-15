@@ -682,8 +682,8 @@ public sealed partial class SidebarWindow : FlyoutWindow
         int lower = work.Bottom;
         if (settings.SidebarDocked)
         {
-            upper = Host.StripOn(top: true)?.Top ?? work.Top;
-            lower = Host.StripOn(top: false)?.Bottom ?? work.Bottom;
+            upper = Host.StripOn(Host.BarMonitorBounds, top: true)?.Top ?? work.Top;
+            lower = Host.StripOn(Host.BarMonitorBounds, top: false)?.Bottom ?? work.Bottom;
             if (settings.SidebarLeaveRoom)
             {
                 bool left = settings.SidebarLeft;
@@ -801,7 +801,7 @@ public sealed partial class SidebarWindow : FlyoutWindow
             return false;
         }
 
-        bool onEdge = left ? pointer.X <= monitor.Left : pointer.X >= monitor.Right - 1;
+        bool onEdge = pointer.X == (left ? monitor.Left : monitor.Right - 1);
         int keepOut = (int)Math.Round(KeepOutDip * ScaleOf(bar));
         return onEdge && pointer.Y >= work.Top + keepOut && pointer.Y <= work.Bottom - keepOut;
     }

@@ -1495,6 +1495,12 @@
 
   </data>
 
+  <data name="QsEnergySaver" xml:space="preserve">
+
+    <value>Penghemat energi</value>
+
+  </data>
+
   <data name="QsHotspot" xml:space="preserve">
 
     <value>Hotspot seluler</value>
@@ -1510,6 +1516,24 @@
   <data name="QsMute" xml:space="preserve">
 
     <value>Bisukan</value>
+
+  </data>
+
+  <data name="QsNearbySharing" xml:space="preserve">
+
+    <value>Berbagi di sekitar</value>
+
+  </data>
+
+  <data name="QsNearbySharingNote" xml:space="preserve">
+
+    <value>Beralih antara Nonaktif dan Hanya perangkat saya. Gunakan Pengaturan Windows untuk mode lain.</value>
+
+  </data>
+
+  <data name="QsNightLight" xml:space="preserve">
+
+    <value>Cahaya malam</value>
 
   </data>
 
@@ -2225,6 +2249,36 @@
 
   </data>
 
+  <data name="SetDisplay" xml:space="preserve">
+
+    <value>Layar</value>
+
+  </data>
+
+  <data name="SetDisplayAll" xml:space="preserve">
+
+    <value>Semua layar</value>
+
+  </data>
+
+  <data name="SetDisplayDisconnected" xml:space="preserve">
+
+    <value>{0} (terputus)</value>
+
+  </data>
+
+  <data name="SetDisplayNote" xml:space="preserve">
+
+    <value>Jika layar ini terputus, Machitan menggunakan layar utama.</value>
+
+  </data>
+
+  <data name="SetDisplayPrimaryName" xml:space="preserve">
+
+    <value>{0} (utama)</value>
+
+  </data>
+
   <data name="SetDragHelp" xml:space="preserve">
 
     <value>Seret untuk memindahkannya. Alt+Atas atau Alt+Bawah memindahkannya dengan keyboard.</value>
@@ -2324,6 +2378,12 @@
   <data name="SetFindName" xml:space="preserve">
 
     <value>Cari tempat ini dan pakai untuk cuaca</value>
+
+  </data>
+
+  <data name="SetFollowBarDisplay" xml:space="preserve">
+
+    <value>Ikuti bilah</value>
 
   </data>
 
@@ -2818,6 +2878,12 @@
   <data name="SetPreviewsAs" xml:space="preserve">
 
     <value>Tampilkan pratinjau sebagai</value>
+
+  </data>
+
+  <data name="SetPrimaryDisplay" xml:space="preserve">
+
+    <value>Layar utama</value>
 
   </data>
 
@@ -5202,19 +5268,19 @@
 
   <data name="DtChangeWallpaper" xml:space="preserve">
 
-    <value>Ganti wallpaper…</value>
+    <value>Ganti wallpaper&#x2026;</value>
 
   </data>
 
   <data name="DtAddIcon" xml:space="preserve">
 
-    <value>Tambah ikon berkas atau aplikasi…</value>
+    <value>Tambah ikon berkas atau aplikasi&#x2026;</value>
 
   </data>
 
   <data name="DtAddFolderIcon" xml:space="preserve">
 
-    <value>Tambah ikon folder…</value>
+    <value>Tambah ikon folder&#x2026;</value>
 
   </data>
 

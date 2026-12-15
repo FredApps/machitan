@@ -75,10 +75,12 @@ public sealed partial class BarWindow : Window
     private bool _placing;
     private bool _closing;
     private string _barLook = string.Empty;
+    private readonly string? _fixedDisplay;
 
-    internal BarWindow(ShellHost host)
+    internal BarWindow(ShellHost host, string? fixedDisplay = null)
     {
         _host = host;
+        _fixedDisplay = fixedDisplay;
         InitializeComponent();
         _hwnd = WinRT.Interop.WindowNative.GetWindowHandle(this);
 
@@ -117,6 +119,9 @@ public sealed partial class BarWindow : Window
     internal RECT BarScreenRect => _barRect;
 
     internal RECT MonitorBounds => _monitor;
+    internal string? PlacedDisplayName { get; private set; }
+    internal bool IsClosing => _closing;
+    internal bool IsFullScreenApp => _fullscreenApp;
 
     /// <summary>The bar's window, so pop-ups can keep it above a window brought forward for a moment (Peek).</summary>
     internal nint Handle => _hwnd;
@@ -133,8 +138,11 @@ public sealed partial class BarWindow : Window
         _appBar = new AppBarHost(_hwnd, AppBarCallbackMessage);
         ElementCompositionPreview.SetIsTranslationEnabled(Root, true);
 
-        _host.Tasks.AttachShellHook(_hwnd, _subclass.IsInstalled);
-        _shellHookMessage = _host.Tasks.ShellHookMessage;
+        if (_fixedDisplay is null)
+        {
+            _host.Tasks.AttachShellHook(_hwnd, _subclass.IsInstalled);
+            _shellHookMessage = _host.Tasks.ShellHookMessage;
+        }
         Activated += OnBarActivated;
         _host.Tasks.Changed += OnTasksChanged;
         _host.Settings.Changed += OnSettingsChanged;
@@ -149,14 +157,24 @@ public sealed partial class BarWindow : Window
         Machitan.Start.StartMenuWindow.OpenChanged += OnStartMenuOpenChanged;
         Machitan.Flyouts.TrayBoxWindow.OpenChanged += OnTrayBoxOpenChanged;
 
-        _host.Tasks.Refresh();
+        if (_fixedDisplay is null)
+        {
+            _host.Tasks.Refresh();
+        }
         PrepareDragging();
         _barLook = BarLook(_host.Settings.Current);
         BuildLayout();
         ApplyPlacement(forceReservation: false);
 
         // First show. Later shows never take focus.
-        Activate();
+        if (_fixedDisplay is null)
+        {
+            Activate();
+        }
+        else if (_barRect.Width > 0)
+        {
+            AppWindow.Show(false);
+        }
         ApplyPlacement(forceReservation: false);
 
         _lastInsideTick = Environment.TickCount64 + StartupGraceMs;
@@ -167,22 +185,27 @@ public sealed partial class BarWindow : Window
     }
 
     /// <summary>Stops timers and hooks and closes the window. Called once, on shutdown.</summary>
-    internal void PrepareForExit()
+    internal void PrepareForExit(bool closeWindow = true)
     {
         if (_closing)
         {
             return;
         }
 
-        CancelDrag();
-        StopDesktopPeek();
-
-        // A peek from the previews too: no window may stay see-through after Machitan.
-        LivePeek.End();
         _closing = true;
         _healTimer.Stop();
         _fastTimer.Stop();
         _dragTimer?.Stop();
+        _appBar?.Release();
+
+        CancelDrag();
+        StopDesktopPeek();
+
+        // A peek from the previews too: no window may stay see-through after Machitan.
+        if (_fixedDisplay is null)
+        {
+            LivePeek.End();
+        }
 
         _host.Tasks.Changed -= OnTasksChanged;
         _host.Settings.Changed -= OnSettingsChanged;
@@ -195,13 +218,30 @@ public sealed partial class BarWindow : Window
         _host.Desktop.Changed -= OnDesktopChanged;
         Machitan.Start.StartMenuWindow.OpenChanged -= OnStartMenuOpenChanged;
         Machitan.Flyouts.TrayBoxWindow.OpenChanged -= OnTrayBoxOpenChanged;
-        _host.Tasks.DetachShellHook();
+        EndTyping(restoreFocus: false);
+        if (_resultsMenuWatched)
+        {
+            _host.SearchResults.MenuClosed -= OnResultsMenuClosed;
+        }
 
-        _appBar?.Release();
+        if (_fixedDisplay is null)
+        {
+            _host.Tasks.DetachShellHook();
+        }
+        else
+        {
+            _host.ForgetPopupBar(this);
+            _dragLayer?.Close();
+            _dragLayer = null;
+        }
+
         _subclass?.Dispose();
         _subclass = null;
 
-        Close();
+        if (closeWindow)
+        {
+            Close();
+        }
     }
 
     // ---------------------------------------------------------------- window setup
@@ -395,6 +435,12 @@ public sealed partial class BarWindow : Window
             return;
         }
 
+        if (_fixedDisplay is not null && _host.Settings.Current.BarDisplay != ShellSettings.AllDisplays)
+        {
+            HideUnplacedCopy();
+            return;
+        }
+
         // Only the bar's own settings matter here: a change elsewhere (the calendar, the
         // corner widgets) leaves the bar as it is instead of rebuilding it.
         string look = BarLook(_host.Settings.Current);
@@ -424,6 +470,7 @@ public sealed partial class BarWindow : Window
             settings.TaskbarSplit,
             settings.TaskbarCorners,
             settings.DockEdge,
+            settings.BarDisplay,
             settings.DockAlignment,
             settings.BarSize,
             settings.IconSize,
@@ -461,15 +508,29 @@ public sealed partial class BarWindow : Window
         try
         {
             ShellSettings settings = _host.Settings.Current;
+            if (_fixedDisplay is not null && settings.BarDisplay != ShellSettings.AllDisplays)
+            {
+                HideUnplacedCopy();
+                return;
+            }
 
             RECT previousMonitor = _monitor;
             double scale;
-            if (_host.MonitorSpike is { } spike && spike.Bar.TryPrepare(_hwnd, out User32.SpikeDisplay display, out scale))
+            bool monitorPlacement = _fixedDisplay is not null || _host.HasMonitorPlacement || PlacedDisplayName is not null;
+            if (monitorPlacement && _host.TryPlaceOnDisplay(_hwnd, out User32.SpikeDisplay display, out scale, bar: true, fixedDisplay: _fixedDisplay))
             {
                 _monitor = display.Bounds;
+                PlacedDisplayName = _host.HasMonitorPlacement ? ScreenPlacementSpike.ShortName(display.Name) : null;
             }
             else
             {
+                if (_fixedDisplay is not null)
+                {
+                    HideUnplacedCopy();
+                    return;
+                }
+
+                PlacedDisplayName = null;
                 RectInt32 outer = DisplayArea.Primary.OuterBounds;
                 _monitor = new RECT
                 {
@@ -481,8 +542,7 @@ public sealed partial class BarWindow : Window
                 scale = Scale();
             }
 
-            bool spikeActive = _host.MonitorSpike is not null;
-            bool monitorMoved = spikeActive && !previousMonitor.SameAs(_monitor);
+            bool monitorMoved = previousMonitor.Width > 0 && !previousMonitor.SameAs(_monitor);
             if (monitorMoved)
             {
                 // Do not carry an old screen's work-area reservation into the new screen.
@@ -529,7 +589,7 @@ public sealed partial class BarWindow : Window
                 }
                 else
                 {
-                    RECT? granted = _appBar.Reserve(top ? Shell32.ABE_TOP : Shell32.ABE_BOTTOM, _monitor, strip, forceReservation, checkMonitor: spikeActive);
+                    RECT? granted = _appBar.Reserve(top ? Shell32.ABE_TOP : Shell32.ABE_BOTTOM, _monitor, strip, forceReservation, checkMonitor: monitorPlacement);
                     if (granted is RECT grantedRect)
                     {
                         stripRect = grantedRect;
@@ -579,19 +639,42 @@ public sealed partial class BarWindow : Window
                     windowRect.Width,
                     windowRect.Height,
                     User32.SWP_NOACTIVATE);
-                if (!moved && spikeActive)
+                if (!moved && monitorPlacement)
                 {
-                    Log.Warn("Multi-monitor spike: Windows refused the final bar position.");
+                    Log.Warn("Monitor placement: Windows refused the final bar position.");
+                    if (_fixedDisplay is not null)
+                    {
+                        HideUnplacedCopy();
+                    }
                 }
             }
         }
         catch (Exception ex)
         {
+            if (_fixedDisplay is not null)
+            {
+                HideUnplacedCopy();
+            }
             Log.Error("The bar could not be placed.", ex);
         }
         finally
         {
             _placing = false;
+        }
+    }
+
+    private void HideUnplacedCopy()
+    {
+        bool wasPlaced = _barRect.Width > 0;
+        _barRect = default;
+        _monitor = default;
+        PlacedDisplayName = null;
+        _appBar?.Release();
+        User32.ShowWindow(_hwnd, User32.SW_HIDE);
+        if (wasPlaced)
+        {
+            _host.ForgetPopupBar(this);
+            _host.NoteBarMoved();
         }
     }
 
@@ -737,7 +820,7 @@ public sealed partial class BarWindow : Window
 
         try
         {
-            if (_host.Tasks.UsesPolling)
+            if (_fixedDisplay is null && _host.Tasks.UsesPolling)
             {
                 _host.Tasks.Refresh();
             }
@@ -751,11 +834,17 @@ public sealed partial class BarWindow : Window
 
             if (_slide != SlideState.Shown || _fullscreenApp || IsDragging)
             {
-                if (_host.MonitorSpike is not null && (_slide == SlideState.Hidden || _fullscreenApp))
+                if (_host.HasMonitorPlacement && (_slide == SlideState.Hidden || _fullscreenApp))
                 {
                     ApplyPlacement(forceReservation: false);
                 }
 
+                return;
+            }
+
+            ApplyPlacement(forceReservation: false);
+            if (_fixedDisplay is not null && _barRect.Width <= 0)
+            {
                 return;
             }
 
@@ -774,8 +863,6 @@ public sealed partial class BarWindow : Window
                 Log.Info("Self-heal: the bar was hidden; showing it.");
                 User32.ShowWindow(_hwnd, User32.SW_SHOWNOACTIVATE);
             }
-
-            ApplyPlacement(forceReservation: false);
 
             // Something (a style or size change inside WinUI) can drop the window region.
             if (_shapes.Count > 0 && User32.GetWindowRgnBox(_hwnd, out _) == 0)
@@ -814,7 +901,14 @@ public sealed partial class BarWindow : Window
 
         try
         {
-            ExplorerTaskbar.EnsureHidden();
+            if (_fixedDisplay is null)
+            {
+                ExplorerTaskbar.EnsureHidden();
+            }
+            else if (_barRect.Width <= 0)
+            {
+                return;
+            }
 
             CheckFullScreen();
             NoteCoveringFrontWindow();
@@ -860,8 +954,8 @@ public sealed partial class BarWindow : Window
             }
 
             bool overBar = _barRect.Contains(cursor, HoverSlackPx);
-            bool startOpen = _host.StartMenu?.IsOpen ?? false;
-            if (overBar || atEdge || _menuOpen || startOpen || _host.PreviewShown || _typing || IsDragging || _host.Custom.IsOn)
+            bool startOpen = _host.IsPopupBar(this) && _host.StartMenu?.IsOpen == true;
+            if (overBar || atEdge || _menuOpen || startOpen || _host.PreviewShownOn(this) || _typing || IsDragging || _host.Custom.IsOn)
             {
                 if (now > _lastInsideTick)
                 {
@@ -898,7 +992,10 @@ public sealed partial class BarWindow : Window
             return;
         }
 
-        _host.HidePreview();
+        if (_host.PreviewShownOn(this))
+        {
+            _host.HidePreview();
+        }
 
         _slide = SlideState.Hiding;
         AnimateSlide(SlideOutOffset(), () =>
@@ -914,7 +1011,7 @@ public sealed partial class BarWindow : Window
     /// <summary>Shows the window with the content just out of view, then slides it in.</summary>
     private void Reveal()
     {
-        if (_slide is SlideState.Shown or SlideState.Showing)
+        if (_slide is SlideState.Shown or SlideState.Showing || (_fixedDisplay is not null && _barRect.Width <= 0))
         {
             return;
         }
@@ -1027,7 +1124,11 @@ public sealed partial class BarWindow : Window
 
             case User32.WM_DISPLAYCHANGE:
                 QueuePlacement(forceReservation: true);
-                if (_host.MonitorSpike is not null)
+                if (_fixedDisplay is null)
+                {
+                    _host.QueueDisplayCopies();
+                }
+                if (_host.HasMonitorPlacement)
                 {
                     _host.QueueCornerLayout();
                 }
@@ -1047,7 +1148,7 @@ public sealed partial class BarWindow : Window
                 return false;
 
             case User32.WM_ENDSESSION:
-                if (wParam != 0)
+                if (wParam != 0 && _fixedDisplay is null)
                 {
                     // Signing out or shutting down: nobody gets another chance to put the taskbar back.
                     ExplorerTaskbar.Restore();
@@ -1103,14 +1204,22 @@ public sealed partial class BarWindow : Window
             return;
         }
 
-        bool fullScreen = IsFrontWindowFullScreen(out string what);
+        string what = string.Empty;
+        bool fullScreen = _monitor.Width > 0 && IsFrontWindowFullScreen(_monitor, out what);
         if (fullScreen == _fullscreenApp)
         {
             return;
         }
 
         _fullscreenApp = fullScreen;
-        _host.NoteFullScreen(fullScreen);
+        if (_fixedDisplay is null)
+        {
+            _host.NoteFullScreen(fullScreen);
+        }
+        else
+        {
+            _host.QueueCornerLayout();
+        }
         if (fullScreen)
         {
             Log.Info("Full-screen app in front (" + what + "); the bar steps aside.");
@@ -1119,7 +1228,7 @@ public sealed partial class BarWindow : Window
         else
         {
             Log.Info("Full-screen app gone; the bar is back.");
-            if (_slide != SlideState.Hidden)
+            if (_slide != SlideState.Hidden && (_fixedDisplay is null || _barRect.Width > 0))
             {
                 User32.ShowWindow(_hwnd, User32.SW_SHOWNOACTIVATE);
                 ApplyPlacement(forceReservation: false);
@@ -1138,12 +1247,12 @@ public sealed partial class BarWindow : Window
     /// overlay that never takes the focus (so the front window is the app underneath it) is
     /// checked next, front to back, so a capture overlay still counts.
     /// </summary>
-    private bool IsFrontWindowFullScreen(out string what)
+    internal static bool IsFrontWindowFullScreen(RECT monitor, out string what)
     {
         what = string.Empty;
 
         nint front = User32.GetForegroundWindow();
-        if (front != 0 && front != _hwnd && IsFullScreenWindow(front, out what))
+        if (front != 0 && IsFullScreenWindow(front, monitor, out what))
         {
             return true;
         }
@@ -1154,12 +1263,12 @@ public sealed partial class BarWindow : Window
         int checkedCount = 0;
         foreach (nint hwnd in WindowInfo.EnumerateTopLevel())
         {
-            if (hwnd == 0 || hwnd == _hwnd || hwnd == front)
+            if (hwnd == 0 || hwnd == front)
             {
                 continue;
             }
 
-            if (IsFullScreenWindow(hwnd, out what))
+            if (IsFullScreenWindow(hwnd, monitor, out what))
             {
                 return true;
             }
@@ -1179,16 +1288,16 @@ public sealed partial class BarWindow : Window
     /// so most windows are turned away after one rectangle read; the process, class and style are
     /// only read for a window that covers the screen.
     /// </summary>
-    private bool IsFullScreenWindow(nint hwnd, out string what)
+    private static bool IsFullScreenWindow(nint hwnd, RECT monitor, out string what)
     {
         what = string.Empty;
 
         if (!User32.IsWindowVisible(hwnd)
             || !User32.GetWindowRect(hwnd, out RECT rect)
-            || rect.Left > _monitor.Left
-            || rect.Top > _monitor.Top
-            || rect.Right < _monitor.Right
-            || rect.Bottom < _monitor.Bottom
+            || rect.Left > monitor.Left
+            || rect.Top > monitor.Top
+            || rect.Right < monitor.Right
+            || rect.Bottom < monitor.Bottom
             || WindowInfo.IsCloaked(hwnd))
         {
             return false;
@@ -1491,6 +1600,13 @@ public sealed partial class BarWindow : Window
     {
         if (!_closing)
         {
+            if (_fixedDisplay is not null)
+            {
+                PrepareForExit(closeWindow: false);
+                _host.QueueDisplayCopies();
+                return;
+            }
+
             // Closed by something other than our own shutdown path: leave cleanly anyway.
             Log.Warn("The bar window was closed from outside; shutting the shell down.");
             _host.Shutdown();

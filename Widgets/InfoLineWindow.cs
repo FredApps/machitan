@@ -45,8 +45,8 @@ public sealed partial class InfoLineWindow : CornerWidgetWindow
     private string _fillLook = string.Empty;
     private bool _clickedOnce;
 
-    internal InfoLineWindow(ShellHost host)
-        : base(host, "info line", WindowWidthDip)
+    internal InfoLineWindow(ShellHost host, string? fixedDisplay = null)
+        : base(host, "info line", WindowWidthDip, fixedDisplay)
     {
         _date = MakeText(semiBold: false);
         _dateDot = MakeText(semiBold: false, dim: true);
@@ -308,6 +308,6 @@ public sealed partial class InfoLineWindow : CornerWidgetWindow
             Log.Info("Info line clicked: Machitan's Win+N flyout (the calendar) opens or closes by it.");
         }
 
-        Host.ToggleCalendarFrom(ShapeScreenRect());
+        Host.ToggleCalendarFrom(this);
     }
 }

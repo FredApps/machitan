@@ -123,8 +123,8 @@ public sealed partial class DuoRingWindow : CornerWidgetWindow
     private double _judgedWidth = -1;
     private string _lastJudgement = string.Empty;
 
-    internal DuoRingWindow(ShellHost host)
-        : base(host, "status ring", WindowWidthDip)
+    internal DuoRingWindow(ShellHost host, string? fixedDisplay = null)
+        : base(host, "status ring", WindowWidthDip, fixedDisplay)
     {
         _track = new Shapes.Path
         {

@@ -214,13 +214,16 @@ public abstract partial class FlyoutWindow : Window
     /// </summary>
     private protected void Present(double contentWidthDip, double contentHeightDip, FlyoutPlacement placement)
     {
-        double scale = Scale();
+        RECT? widgetAnchor = placement == FlyoutPlacement.BesideBar ? WidgetAnchor : null;
+        double scale = placement == FlyoutPlacement.BesideBar
+            ? ScaleForWindow(widgetAnchor is not null && WidgetAnchorHandle != 0 ? WidgetAnchorHandle : Host.PopupBarHandle)
+            : Scale();
         int pad = (int)Math.Round(PadDip * scale);
         int gap = (int)Math.Round(GapToBarDip * scale);
         int width = (int)Math.Round((contentWidthDip + (2 * PadDip)) * scale);
         int height = (int)Math.Round((contentHeightDip + (2 * PadDip)) * scale);
 
-        if (placement == FlyoutPlacement.BesideBar && WidgetAnchor is RECT widget && widget.Width > 0 && widget.Height > 0)
+        if (widgetAnchor is RECT widget && widget.Width > 0 && widget.Height > 0)
         {
             _fromTop = PopupPlacement.IsInTopHalf(widget);
             PresentAt(PopupPlacement.NextToWidget(widget, width, height, pad, gap));
@@ -324,6 +327,7 @@ public abstract partial class FlyoutWindow : Window
     /// (the default) to open by the bar. Asked each time the flyout is placed.
     /// </summary>
     private protected virtual RECT? WidgetAnchor => null;
+    private protected virtual nint WidgetAnchorHandle => 0;
 
     /// <summary>
     /// A distance towards where the flyout opened from: the bar (down for a bottom bar, up for
@@ -346,6 +350,12 @@ public abstract partial class FlyoutWindow : Window
     {
         uint dpi = User32.GetDpiForWindow(Hwnd);
         return (dpi == 0 ? 96 : dpi) / 96.0;
+    }
+
+    private protected double ScaleForWindow(nint anchor)
+    {
+        uint dpi = anchor == 0 ? 0 : User32.GetDpiForWindow(anchor);
+        return dpi == 0 ? Scale() : dpi / 96.0;
     }
 
     /// <summary>A key pressed anywhere in the flyout, before its controls see it. Set Handled to keep it.</summary>

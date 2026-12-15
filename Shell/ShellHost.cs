@@ -16,7 +16,7 @@ using Microsoft.UI.Xaml;
 namespace Machitan.Shell;
 
 /// <summary>Owns the shell's long-lived parts and starts and stops them in order.</summary>
-internal sealed class ShellHost
+internal sealed partial class ShellHost
 {
     private BarWindow? _bar;
     private SettingsWindow? _settingsWindow;
@@ -36,12 +36,9 @@ internal sealed class ShellHost
     private SidebarWindow? _sidebar;
     private DesktopWidgets? _desktopWidgets;
     private DynalandWindow? _dynaland;
-    private TopStrip? _topStrip;
     private DispatcherQueueTimer? _fitTimer;
     private int _fitPasses;
     private WindowChangeWatch? _windowWatch;
-    private TopStripCoverWindow? _cover;
-    private bool _coverFailed;
     private bool _layingOut;
     private DispatcherQueue? _queue;
     private bool _shuttingDown;
@@ -53,7 +50,7 @@ internal sealed class ShellHost
     internal ShellHost()
     {
         // After each volume key, Dynaland shows the level at once (not at its next reading).
-        VolumeKeys = new VolumeKeys(() => _queue?.TryEnqueue(() => _dynaland?.ShowVolumeNow()));
+        VolumeKeys = new VolumeKeys(() => _queue?.TryEnqueue(ShowVolumeOnDisplays));
         Tasks = new TaskService(DispatcherQueue.GetForCurrentThread());
         Tasks.ShortcutAppIds = program => Catalog.ShortcutAppIdsFor(program);
         Accent = new AccentService(DispatcherQueue.GetForCurrentThread());
@@ -63,6 +60,42 @@ internal sealed class ShellHost
     }
 
     internal ScreenPlacementSpike? MonitorSpike { get; } = ScreenPlacementSpike.FromCommandLine();
+    private readonly ScreenPlacementSpike.Target _barDisplay = new("bar", "primary");
+    private readonly ScreenPlacementSpike.Target _dynalandDisplay = new("Dynaland", "primary");
+    private readonly ScreenPlacementSpike.Target _indicatorDisplay = new("corner indicators", "primary");
+
+    internal bool HasMonitorPlacement => MonitorSpike is not null
+        || Settings.Current.BarDisplay.Length > 0 || Settings.Current.DynalandDisplay.Length > 0
+        || Settings.Current.IndicatorDisplay.Length > 0;
+
+    internal bool TryPlaceOnDisplay(nint hwnd, out User32.SpikeDisplay display, out double scale,
+        bool bar = false, bool dynaland = false, string? fixedDisplay = null)
+    {
+        if (MonitorSpike is { } spike)
+        {
+            return (bar ? spike.Bar : dynaland ? spike.Dynaland : spike.Corners).TryPrepare(hwnd, out display, out scale);
+        }
+
+        ShellSettings settings = Settings.Current;
+        ScreenPlacementSpike.Target target = bar ? _barDisplay : dynaland ? _dynalandDisplay : _indicatorDisplay;
+        if (fixedDisplay is not null)
+        {
+            return target.TryPrepare(hwnd, out display, out scale, fixedDisplay, secondaryOnly: true);
+        }
+
+        string choice = bar ? settings.BarDisplay : dynaland ? settings.DynalandDisplay : settings.IndicatorDisplay;
+        if (choice == ShellSettings.AllDisplays)
+        {
+            choice = "primary";
+        }
+
+        if (choice.Length == 0)
+        {
+            choice = (bar ? null : _bar?.PlacedDisplayName) ?? "primary";
+        }
+
+        return target.TryPrepare(hwnd, out display, out scale, choice);
+    }
 
     /// <summary>The weather, for the info line and the Weather widgets together: runs while any of them wants it.</summary>
     internal WeatherService Weather { get; }
@@ -305,10 +338,9 @@ internal sealed class ShellHost
     }
 
     /// <summary>
-    /// The calendar flyout, opened or closed by a click on <paramref name="opener"/> (the info
-    /// line's place on screen, physical pixels), or by Win+N when null.
+    /// The calendar flyout, opened or closed by a click on the info line, or by Win+N when null.
     /// </summary>
-    internal void ToggleCalendarFrom(RECT? opener)
+    internal void ToggleCalendarFrom(InfoLineWindow? source)
     {
         if (_shuttingDown)
         {
@@ -320,13 +352,15 @@ internal sealed class ShellHost
             _calendar ??= new CalendarFlyout(this);
             if (!_calendar.IsOpen)
             {
-                if (opener is RECT clicked && _calendar.TakeClosingClick(clicked))
+                if (source?.ShapeScreenRect() is RECT clicked && _calendar.TakeClosingClick(clicked))
                 {
                     // The press took the focus first, which closed the calendar: this click means "close".
                     return;
                 }
 
                 CloseOtherPopups(_calendar);
+                UsePopupBar(null);
+                _calendar.Anchor = source ?? _infoLine;
             }
 
             _calendar.Toggle();
@@ -351,6 +385,7 @@ internal sealed class ShellHost
             if (!_quickSettings.IsOpen)
             {
                 CloseOtherPopups(_quickSettings);
+                UsePopupBar(null);
             }
 
             _quickSettings.Toggle();
@@ -413,7 +448,7 @@ internal sealed class ShellHost
     internal nint BarHandle => _bar?.Handle ?? 0;
 
     /// <summary>True while a window preview shows above the bar (the bar then stays up).</summary>
-    internal bool PreviewShown => _preview?.IsOpen ?? false;
+    internal bool PreviewShownOn(BarWindow bar) => _preview is { IsOpen: true } preview && ReferenceEquals(preview.AnchorBar, bar);
 
     /// <summary>The results of the bar's search box; made when first needed.</summary>
     internal SearchResultsFlyout SearchResults => _searchResults ??= new SearchResultsFlyout(this);
@@ -425,7 +460,7 @@ internal sealed class ShellHost
     }
 
     /// <summary>The pointer rests on a dock button; <paramref name="button"/> is its place on screen (physical pixels).</summary>
-    internal void HoverDockItem(DockItem item, RECT button)
+    internal void HoverDockItem(BarWindow bar, DockItem item, RECT button)
     {
         if (_shuttingDown)
         {
@@ -437,12 +472,12 @@ internal sealed class ShellHost
             if (item.Group is null || item.Group.Windows.Count == 0)
             {
                 // Not running: no preview to make; an open one goes.
-                _preview?.HoverStart(item, button);
+                _preview?.HoverStart(bar, item, button);
                 return;
             }
 
             _preview ??= new PreviewWindow(this);
-            _preview.HoverStart(item, button);
+            _preview.HoverStart(bar, item, button);
         }
         catch (Exception ex)
         {
@@ -547,11 +582,9 @@ internal sealed class ShellHost
         return true;
     }
 
-    /// <summary>The info line's shape on screen (physical pixels), or null while it is not shown.</summary>
-    internal RECT? InfoLineRect() => _infoLine?.ShapeScreenRect();
-
     /// <summary>The status ring's shape on screen (physical pixels), or null while it is not shown.</summary>
     internal RECT? StatusRingRect() => _duoRing?.ShapeScreenRect();
+    internal nint StatusRingHandle => _duoRing?.Handle ?? 0;
 
     /// <summary>The bar's ^ button: opens or closes the tray box by it (its place on screen, physical pixels).</summary>
     internal void ToggleTrayBox(RECT anchor)
@@ -588,7 +621,7 @@ internal sealed class ShellHost
     {
         if (!_shuttingDown)
         {
-            _bar?.BeginTrayDragFromBox(icon);
+            (_popupBar ?? _bar)?.BeginTrayDragFromBox(icon);
         }
     }
 
@@ -602,13 +635,7 @@ internal sealed class ShellHost
 
         FullScreenAppInFront = fullScreen;
         FullScreenChanged?.Invoke();
-        UpdateCover();
-    }
-
-    /// <summary>True when the bar is placed and docked on that edge of the screen (top or bottom).</summary>
-    internal bool BarOnEdge(bool top)
-    {
-        return BarRect.Width > 0 && (Settings.Current.DockEdge == DockEdge.Top) == top;
+        UpdateCovers();
     }
 
     /// <summary>
@@ -619,7 +646,7 @@ internal sealed class ShellHost
     internal double WidthBefore(CornerWidgetWindow widget)
     {
         double before = 0;
-        foreach (CornerWidgetWindow? other in new CornerWidgetWindow?[] { _infoLine, _duoRing })
+        foreach (CornerWidgetWindow? other in IndicatorPair(widget.FixedDisplay))
         {
             if (ReferenceEquals(other, widget))
             {
@@ -643,11 +670,11 @@ internal sealed class ShellHost
     internal RECT? CornerRowRect(ScreenCorner corner)
     {
         RECT? row = null;
-        foreach (CornerWidgetWindow? widget in new CornerWidgetWindow?[] { _infoLine, _duoRing })
+        foreach (CornerWidgetWindow? widget in IndicatorsOnBarDisplay())
         {
             if (widget is not null && widget.IsShown && widget.Corner == corner && widget.ShapeScreenRect() is RECT shape)
             {
-                if (MonitorSpike is not null && !BarMonitorBounds.Contains(new POINT
+                if (HasMonitorPlacement && !BarMonitorBounds.Contains(new POINT
                     { X = shape.Left + (shape.Width / 2), Y = shape.Top + (shape.Height / 2) }, 0))
                 {
                     continue;
@@ -679,11 +706,11 @@ internal sealed class ShellHost
     }
 
     /// <summary>The whole row of shown widgets in a corner (DIP): their widths and the gaps between.</summary>
-    internal double CornerRowWidth(ScreenCorner corner)
+    internal double CornerRowWidth(ScreenCorner corner, string? fixedDisplay)
     {
         double row = 0;
         int count = 0;
-        foreach (CornerWidgetWindow? widget in new CornerWidgetWindow?[] { _infoLine, _duoRing })
+        foreach (CornerWidgetWindow? widget in IndicatorPair(fixedDisplay))
         {
             if (widget is not null && widget.IsShown && widget.Corner == corner)
             {
@@ -715,7 +742,7 @@ internal sealed class ShellHost
     /// band (same edge as the bar, the bar aligned to a side); null otherwise. Widgets that
     /// continue the bar's row stop before it.
     /// </summary>
-    internal (int Left, int Right)? DynalandZoneInBarBand => _dynaland?.ZoneInBarBand;
+    internal (int Left, int Right)? DynalandZoneInBarBand(RECT monitor) => DynalandOnDisplay(monitor)?.ZoneInBarBand;
 
     /// <summary>The bar moved or changed size: the widgets and Dynaland follow it.</summary>
     internal void NoteBarMoved()
@@ -730,16 +757,7 @@ internal sealed class ShellHost
     }
 
     /// <summary>
-    /// The strip Machitan keeps at the free edge (physical pixels), when it is on the given
-    /// edge; null when none is kept there.
-    /// </summary>
-    internal RECT? StripOn(bool top)
-    {
-        return _topStrip?.Granted is RECT strip && _topStrip.OnTop == top ? strip : null;
-    }
-
-    /// <summary>
-    /// Keeps the top strip as tall as the top widgets need, then places every corner widget
+    /// Keeps each edge strip as tall as its widgets need, then places every corner widget
     /// again (one appeared, went, or moved corner). Safe to call often.
     /// </summary>
     internal void LayoutCorners()
@@ -752,13 +770,18 @@ internal sealed class ShellHost
         _layingOut = true;
         try
         {
-            UpdateTopStrip();
-            UpdateCover();
+            UpdateTopStrips();
+            UpdateCovers();
 
             // Dynaland first: widgets continuing the bar's row stop before it.
             _dynaland?.Place();
+            foreach (DisplayCopy copy in _displayCopies.Values)
+            {
+                copy.Island?.Place();
+            }
             _infoLine?.Place();
             _duoRing?.Place();
+            PlaceDisplayCopies();
 
             // A docked sidebar that leaves room for the indicators follows them.
             _sidebar?.FollowCorners();
@@ -773,80 +796,16 @@ internal sealed class ShellHost
         }
     }
 
-    /// <summary>
-    /// Keeps the strip at the free edge (see KeepTopStrip), and places the bar again when the
-    /// strip came, went or changed.
-    /// </summary>
-    private void UpdateTopStrip()
+    private bool IsOnBarDisplay(string choice)
     {
-        RECT? before = _topStrip?.Granted;
-        KeepTopStrip();
-        RECT? after = _topStrip?.Granted;
-        bool same = before is RECT was ? after is RECT now && now.SameAs(was) : after is null;
-        if (!same)
-        {
-            // The bar's own reservation sits next to the strip; when the strip comes, goes or
-            // changes, the bar is placed again (otherwise a bar moved to the top could stay
-            // below a strip that no longer exists).
-            _bar?.RequestPlacement();
-        }
-    }
-
-    /// <summary>
-    /// The strip at the free edge (the one without the bar): one row (8 + the tallest widget's
-    /// height + 8 DIP; 32 at standard size) when a widget is in a corner of that edge (widgets in one corner stand side by side), and at
-    /// least the small Dynaland pill plus a margin while Dynaland is on that edge. Nothing when
-    /// neither is there, when the setting is off, or while shutting down.
-    /// </summary>
-    private void KeepTopStrip()
-    {
-        ShellSettings settings = Settings.Current;
-        bool stripTop = settings.DockEdge != DockEdge.Top;
-        double dip = 0;
-        // The optional strip has only one reservation and one cover. The spike tests the
-        // bar's own AppBar; it does not reserve separate strips for the other displays.
-        if (MonitorSpike is null && settings.ReserveTopStrip && !_shuttingDown)
-        {
-            foreach (CornerWidgetWindow? widget in new CornerWidgetWindow?[] { _infoLine, _duoRing })
-            {
-                bool widgetTop = widget is not null && widget.Corner is ScreenCorner.TopLeft or ScreenCorner.TopRight;
-                if (widget is not null && widget.WantsSpace && widgetTop == stripTop)
-                {
-                    // As tall as the tallest widget there (each has its own size setting).
-                    dip = Math.Max(dip, (2 * CornerWidgetWindow.EdgeMarginDip) + widget.LineHeightNowDip);
-                }
-            }
-
-            if (_dynaland is { WantsSpace: true } dynaland && DynalandOnTop() == stripTop)
-            {
-                dip = Math.Max(dip, dynaland.StripNeedDip);
-            }
-        }
-
-        nint bar = BarHandle;
-        if (dip <= 0 || bar == 0 || !User32.TryGetMonitorRect(bar, out RECT monitor))
-        {
-            _topStrip?.Release();
-            StopWindowWatch();
-            return;
-        }
-
-        uint dpi = User32.GetDpiForWindow(bar);
-        double scale = (dpi == 0 ? 96 : dpi) / 96.0;
-
-        if (_topStrip is null)
-        {
-            _topStrip = new TopStrip();
-            _topStrip.Moved += () => _queue?.TryEnqueue(LayoutCorners);
-            _topStrip.Applied += FitMaximizedSoon;
-        }
-
-        _topStrip.Set(monitor, (int)Math.Round(dip * scale), stripTop);
+        return choice.Length == 0
+            || (ScreenPlacementSpike.SelectDisplay(User32.EnumerateSpikeDisplays(), choice, out _) is { } display
+                && display.Bounds.SameAs(BarMonitorBounds));
     }
 
     /// <summary>
     /// Explorer's taskbar window went away or came back (Replace Explorer, a crash, a restart):
-    /// the bar's strip and the top strip register again with whoever answers AppBar messages
+    /// the bars and edge strips register again with whoever answers AppBar messages
     /// now - AppBarLocal while Explorer is gone, Explorer itself when it is back.
     /// </summary>
     private void OnExplorerTrayChanged(bool explorerBack)
@@ -865,7 +824,14 @@ internal sealed class ShellHost
         }
 
         _bar?.RequestReRegistration();
-        _topStrip?.Reregister();
+        foreach (DisplayCopy copy in _displayCopies.Values)
+        {
+            copy.Bar?.RequestReRegistration();
+        }
+        foreach (EdgeStrip strip in _edgeStrips.Values)
+        {
+            strip.Reservation.Reregister();
+        }
     }
 
     /// <summary>AppBarLocal rewrote the work area (no Explorer taskbar): re-fit the screen-filling windows.</summary>
@@ -921,9 +887,18 @@ internal sealed class ShellHost
                     _fitTimer.Interval = TimeSpan.FromMilliseconds(2000);
                 }
 
-                if (!_shuttingDown && BarHandle != 0 && _topStrip?.Granted is RECT strip)
+                if (_shuttingDown)
                 {
-                    MaximizedFit.Run(BarHandle, strip, _topStrip.OnTop, _fitPasses >= 2 ? "2.8 s after the strip was taken" : "0.8 s after the strip was taken");
+                    return;
+                }
+
+                foreach (EdgeStrip edge in _edgeStrips.Values)
+                {
+                    if (edge.Reservation.Granted is RECT strip)
+                    {
+                        MaximizedFit.Run(edge.Reservation.Handle, strip, edge.Reservation.OnTop,
+                            _fitPasses >= 2 ? "2.8 s after the strip was taken" : "0.8 s after the strip was taken");
+                    }
                 }
             };
         }
@@ -937,9 +912,17 @@ internal sealed class ShellHost
     /// <summary>A window appeared, moved or changed size: keeps it out of the strip if it fills the screen.</summary>
     private void CheckStripFor(nint hwnd)
     {
-        if (!_shuttingDown && BarHandle != 0 && _topStrip?.Granted is RECT strip)
+        if (_shuttingDown)
         {
-            MaximizedFit.Check(hwnd, BarHandle, strip, _topStrip.OnTop);
+            return;
+        }
+
+        foreach (EdgeStrip edge in _edgeStrips.Values)
+        {
+            if (edge.Reservation.Granted is RECT strip)
+            {
+                MaximizedFit.Check(hwnd, edge.Reservation.Handle, strip, edge.Reservation.OnTop);
+            }
         }
     }
 
@@ -947,76 +930,6 @@ internal sealed class ShellHost
     {
         _windowWatch?.Dispose();
         _windowWatch = null;
-    }
-
-    /// <summary>
-    /// The optional cover over the top strip: shown while the setting is on, the strip is kept
-    /// and no full-screen app is in front; the widgets and Dynaland go back above it when it moves.
-    /// </summary>
-    private void UpdateCover()
-    {
-        CoverTint? before = CoverTintNow;
-        try
-        {
-            ShowOrHideCover();
-        }
-        finally
-        {
-            if (CoverTintNow != before)
-            {
-                CoverChanged?.Invoke();
-            }
-        }
-    }
-
-    /// <summary>Raised when the cover appears, goes, or changes colour or opacity.</summary>
-    internal event Action? CoverChanged;
-
-    private CoverTint? CoverTintNow => _cover is { IsShown: true } cover ? cover.Tint : null;
-
-    /// <summary>
-    /// The cover's colour over <paramref name="region"/> (physical pixels), or null when no cover
-    /// is shown there. The status ring blends it with the wallpaper to choose its ink.
-    /// </summary>
-    internal CoverTint? CoverOver(RECT region)
-    {
-        if (_cover is not { IsShown: true } cover || _topStrip?.Granted is not RECT strip)
-        {
-            return null;
-        }
-
-        bool overlaps = region.Left < strip.Right && region.Right > strip.Left && region.Top < strip.Bottom && region.Bottom > strip.Top;
-        return overlaps ? cover.Tint : null;
-    }
-
-    private void ShowOrHideCover()
-    {
-        ShellSettings settings = Settings.Current;
-        if (!settings.TopStripCover || _shuttingDown || FullScreenAppInFront || _topStrip?.Granted is not RECT strip || _coverFailed)
-        {
-            _cover?.HideCover();
-            return;
-        }
-
-        try
-        {
-            _cover ??= new TopStripCoverWindow();
-            _cover.AccentColour = Accent.Current;
-            nint bar = BarHandle;
-            uint dpi = bar != 0 ? User32.GetDpiForWindow(bar) : 96;
-            if (_cover.ShowOver(strip, settings, (dpi == 0 ? 96 : dpi) / 96.0))
-            {
-                _infoLine?.KeepOnTop();
-                _duoRing?.KeepOnTop();
-                _dynaland?.KeepOnTop();
-                _sidebar?.KeepOnTop();
-            }
-        }
-        catch (Exception ex)
-        {
-            _coverFailed = true;
-            Log.Error("The top strip cover could not be shown; it stays off this run.", ex);
-        }
     }
 
     /// <summary>Where the bar is on screen, in physical pixels (empty before it is placed).</summary>
@@ -1054,6 +967,7 @@ internal sealed class ShellHost
             Accent.SetCustomColor(Settings.Current.AccentCustomColor);
         };
         Settings.Changed += StartTrayWhenWanted;
+        Settings.Changed += QueueDisplayCopies;
         Settings.Changed += OnReplaceExplorerChanged;
         VolumeKeys.SetOption(Settings.Current.DynalandLevels);
         Settings.Changed += () => VolumeKeys.SetOption(Settings.Current.DynalandLevels);
@@ -1068,6 +982,7 @@ internal sealed class ShellHost
 
         _bar = new BarWindow(this);
         _bar.Start();
+        QueueDisplayCopies();
         StartTrayWhenWanted();
         Tray.ExplorerTrayChanged += OnExplorerTrayChanged;
         AppBarLocal.WorkAreaChanged += OnAppBarWorkAreaChanged;
@@ -1187,6 +1102,7 @@ internal sealed class ShellHost
             {
                 _infoLine = new InfoLineWindow(this);
                 _infoLine.Start();
+                QueueDisplayCopies();
             }
             catch (Exception ex)
             {
@@ -1201,6 +1117,7 @@ internal sealed class ShellHost
             {
                 _duoRing = new DuoRingWindow(this);
                 _duoRing.Start();
+                QueueDisplayCopies();
             }
             catch (Exception ex)
             {
@@ -1215,6 +1132,7 @@ internal sealed class ShellHost
             {
                 _dynaland = new DynalandWindow(this);
                 _dynaland.Start();
+                QueueDisplayCopies();
             }
             catch (Exception ex)
             {
@@ -1353,6 +1271,7 @@ internal sealed class ShellHost
         }
 
         _shuttingDown = true;
+        Settings.Changed -= QueueDisplayCopies;
         Log.Info("Shutdown requested.");
         Accent.Dispose();
         Updates.Stop();
@@ -1388,21 +1307,29 @@ internal sealed class ShellHost
             _dynaland?.Stop();
             _sidebar?.Stop();
             _desktopWidgets?.Stop();
-            _cover?.HideCover();
             OwnDesktop?.Stop();
-
-            // Maximised windows get the top of the screen back at once.
-            StopWindowWatch();
-            _fitTimer?.Stop();
-            _topStrip?.Dispose();
-            _topStrip = null;
         }
         catch (Exception ex)
         {
             Log.Error("Start, a flyout or a corner widget could not be hidden.", ex);
         }
 
+        try
+        {
+            // Give every display its work area back before closing the bars.
+            ReleaseTopStrips();
+        }
+        catch (Exception ex)
+        {
+            Log.Error("The edge strips did not close cleanly.", ex);
+        }
+
         var steps = new Queue<(string Name, Action Run)>();
+        foreach (DisplayCopy copy in _displayCopies.Values)
+        {
+            steps.Enqueue(("a display copy", () => CloseDisplayCopy(copy)));
+        }
+        _displayCopies.Clear();
         if (_settingsWindow is SettingsWindow settings)
         {
             steps.Enqueue(("the Settings window", settings.Close));
@@ -1456,11 +1383,6 @@ internal sealed class ShellHost
         if (_desktopWidgets is DesktopWidgets desktopWidgets)
         {
             steps.Enqueue(("the desktop widgets", desktopWidgets.Close));
-        }
-
-        if (_cover is TopStripCoverWindow cover)
-        {
-            steps.Enqueue(("the top strip cover", cover.Close));
         }
 
         if (_bar?.DragLayer is BarDragLayer dragLayer)

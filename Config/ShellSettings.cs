@@ -206,6 +206,10 @@ public sealed record ShellSettings
 
     public DockEdge DockEdge { get; set; } = DockEdge.Bottom;
 
+    public string BarDisplay { get; set; } = string.Empty;
+    public string DynalandDisplay { get; set; } = string.Empty;
+    public string IndicatorDisplay { get; set; } = string.Empty;
+
     public DockAlignment DockAlignment { get; set; } = DockAlignment.Center;
 
     public int BarSize { get; set; } = 64;
@@ -515,19 +519,36 @@ public sealed record ShellSettings
     // Start's buttons next to the power button, as in Windows' Start > Folders. All off.
 
     /// <summary>
-    /// Win+A's tiles, in their default order (as Windows 11's own quick settings, without the
-    /// ones Machitan cannot switch yet). A tile Windows does not offer on this PC is never shown.
+    /// Win+A's tiles, in their default order. Optional Windows controls start hidden.
     /// </summary>
     public static readonly string[] QuickTileIds =
     {
         "WiFi", "Bluetooth", "LiveCaptions", "MobileHotspot", "Cast", "Project", "AirplaneMode",
+        "EnergySaver", "NightLight", "NearbySharing",
     };
 
     /// <summary>Win+A's tiles' order: their ids, comma separated (see QuickTileIds); set by moving tiles in its edit mode.</summary>
     public string QuickTileOrder { get; set; } = string.Join(",", QuickTileIds);
 
-    /// <summary>Win+A's tiles taken off in its edit mode: their ids, comma separated. None by default.</summary>
-    public string QuickTilesHidden { get; set; } = string.Empty;
+    internal const string DefaultHiddenQuickTiles = "EnergySaver,NightLight,NearbySharing";
+
+    /// <summary>Win+A's tiles taken off in its edit mode: their ids, comma separated.</summary>
+    public string QuickTilesHidden { get; set; } = DefaultHiddenQuickTiles;
+
+    internal static string AddNewHiddenQuickTiles(string? oldOrder, string hidden)
+    {
+        var off = ParseQuickTilesHidden(hidden);
+        string[] oldIds = (oldOrder ?? string.Empty).Split(',', StringSplitOptions.TrimEntries);
+        foreach (string id in DefaultHiddenQuickTiles.Split(','))
+        {
+            if (!off.Contains(id) && !Array.Exists(oldIds, old => string.Equals(old, id, StringComparison.OrdinalIgnoreCase)))
+            {
+                off.Add(id);
+            }
+        }
+
+        return string.Join(",", off);
+    }
 
     /// <summary>The tile order as a list: every known id once, unknown ones dropped, missing ones (new tiles) added at their default place.</summary>
     public static List<string> ParseQuickTileOrder(string? order)
@@ -710,6 +731,9 @@ public sealed record ShellSettings
     /// <summary>Pulls every value back into its allowed range.</summary>
     public void Normalize()
     {
+        BarDisplay = NormalizeDisplaySetting(BarDisplay);
+        DynalandDisplay = NormalizeDisplaySetting(DynalandDisplay);
+        IndicatorDisplay = NormalizeDisplaySetting(IndicatorDisplay);
         BarSize = Math.Clamp(BarSize, MinBarSize, MaxBarSize);
         IconSize = Math.Clamp(IconSize, MinIconSize, MaxIconSize);
 
@@ -865,5 +889,30 @@ public sealed record ShellSettings
             WeatherLatitude = null;
             WeatherLongitude = null;
         }
+    }
+
+    internal const string AllDisplays = "all";
+
+    private static string NormalizeDisplaySetting(string? value) =>
+        AllDisplays.Equals(value?.Trim(), StringComparison.OrdinalIgnoreCase) ? AllDisplays : NormalizeDisplay(value);
+
+    internal static string NormalizeDisplay(string? value)
+    {
+        string name = (value ?? string.Empty).Trim();
+        const string prefix = "DISPLAY";
+        if (name.Length is <= 7 or > 17 || !name.StartsWith(prefix, StringComparison.OrdinalIgnoreCase))
+        {
+            return string.Empty;
+        }
+
+        foreach (char digit in name.AsSpan(prefix.Length))
+        {
+            if (digit is < '0' or > '9')
+            {
+                return string.Empty;
+            }
+        }
+
+        return prefix + name[prefix.Length..];
     }
 }

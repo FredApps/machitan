@@ -21,6 +21,9 @@ internal enum QuickToggle
     AirplaneMode,
     MobileHotspot,
     LiveCaptions,
+    EnergySaver,
+    NightLight,
+    NearbySharing,
 }
 
 /// <summary>A switch's state, as Windows reports it.</summary>
@@ -31,6 +34,9 @@ internal enum SwitchState
 
     /// <summary>Windows has the switch, but it cannot be used now (the adapter is turned off, or it is changing).</summary>
     Unavailable,
+
+    /// <summary>Windows reports that the setting is on, but Machitan must not change it.</summary>
+    OnLocked,
 }
 
 /// <summary>
@@ -54,6 +60,7 @@ internal sealed class QuickToggles
     private IRadioManager? _radioManager;
     private bool _radioManagerTried;
     private NetworkOperatorTetheringManager? _hotspot;
+    private readonly Dictionary<QuickToggle, SwitchState> _provenStates = new();
 
     /// <summary>The switches this PC has, in the order Win+A shows them.</summary>
     internal IReadOnlyList<QuickToggle> Available { get; private set; } = Array.Empty<QuickToggle>();
@@ -89,12 +96,47 @@ internal sealed class QuickToggles
             found.Add(QuickToggle.LiveCaptions);
         }
 
+        // The three native paths were verified on Windows 11; never offer them on older builds.
+        if (OperatingSystem.IsWindowsVersionAtLeast(10, 0, 26100))
+        {
+            found.Add(QuickToggle.EnergySaver);
+            found.Add(QuickToggle.NightLight);
+            found.Add(QuickToggle.NearbySharing);
+        }
+
         Available = found;
+    }
+
+    internal static bool IsProvenToggle(QuickToggle toggle) =>
+        toggle is QuickToggle.EnergySaver or QuickToggle.NightLight or QuickToggle.NearbySharing;
+
+    internal async Task RefreshProvenAsync(QuickToggle toggle)
+    {
+        try
+        {
+            _provenStates[toggle] = await Task.Run(() => toggle switch
+            {
+                QuickToggle.EnergySaver => EnergySaverSpike.ReadState(),
+                QuickToggle.NightLight => NightLightSpike.ReadState(),
+                QuickToggle.NearbySharing => NearbySharingSpike.ReadState(),
+                _ => SwitchState.Unavailable,
+            });
+        }
+        catch (Exception ex)
+        {
+            _provenStates[toggle] = SwitchState.Unavailable;
+            Note("state-" + toggle, "Quick settings: the state of " + toggle + " could not be read.", ex);
+        }
     }
 
     /// <summary>What Windows says the switch is now.</summary>
     internal SwitchState StateOf(QuickToggle toggle)
     {
+        if (IsProvenToggle(toggle))
+        {
+            return _provenStates.GetValueOrDefault(toggle, SwitchState.Unavailable);
+        }
+
         try
         {
             switch (toggle)
@@ -141,6 +183,15 @@ internal sealed class QuickToggles
         {
             switch (toggle)
             {
+                case QuickToggle.EnergySaver:
+                    return await Task.Run(() => EnergySaverSpike.Set(on));
+
+                case QuickToggle.NightLight:
+                    return await Task.Run(() => NightLightSpike.Set(on));
+
+                case QuickToggle.NearbySharing:
+                    return await Task.Run(() => NearbySharingSpike.Set(on));
+
                 case QuickToggle.WiFi:
                 case QuickToggle.Bluetooth:
                 {

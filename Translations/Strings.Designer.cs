@@ -4075,6 +4075,24 @@ namespace Machitan {
 
         /// <summary>
 
+        ///   Looks up a localized string similar to Energy saver.
+
+        /// </summary>
+
+        internal static string QsEnergySaver {
+
+            get {
+
+                return ResourceManager.GetString("QsEnergySaver", resourceCulture);
+
+            }
+
+        }
+
+        
+
+        /// <summary>
+
         ///   Looks up a localized string similar to Mobile hotspot.
 
         /// </summary>
@@ -4120,6 +4138,60 @@ namespace Machitan {
             get {
 
                 return ResourceManager.GetString("QsMute", resourceCulture);
+
+            }
+
+        }
+
+        
+
+        /// <summary>
+
+        ///   Looks up a localized string similar to Nearby sharing.
+
+        /// </summary>
+
+        internal static string QsNearbySharing {
+
+            get {
+
+                return ResourceManager.GetString("QsNearbySharing", resourceCulture);
+
+            }
+
+        }
+
+        
+
+        /// <summary>
+
+        ///   Looks up a localized string similar to Switches between Off and My devices only. Use Windows Settings for other modes..
+
+        /// </summary>
+
+        internal static string QsNearbySharingNote {
+
+            get {
+
+                return ResourceManager.GetString("QsNearbySharingNote", resourceCulture);
+
+            }
+
+        }
+
+        
+
+        /// <summary>
+
+        ///   Looks up a localized string similar to Night light.
+
+        /// </summary>
+
+        internal static string QsNightLight {
+
+            get {
+
+                return ResourceManager.GetString("QsNightLight", resourceCulture);
 
             }
 
@@ -6181,6 +6253,96 @@ namespace Machitan {
 
         /// <summary>
 
+        ///   Looks up a localized string similar to Display.
+
+        /// </summary>
+
+        internal static string SetDisplay {
+
+            get {
+
+                return ResourceManager.GetString("SetDisplay", resourceCulture);
+
+            }
+
+        }
+
+        
+
+        /// <summary>
+
+        ///   Looks up a localized string similar to All displays.
+
+        /// </summary>
+
+        internal static string SetDisplayAll {
+
+            get {
+
+                return ResourceManager.GetString("SetDisplayAll", resourceCulture);
+
+            }
+
+        }
+
+        
+
+        /// <summary>
+
+        ///   Looks up a localized string similar to {0} (disconnected).
+
+        /// </summary>
+
+        internal static string SetDisplayDisconnected {
+
+            get {
+
+                return ResourceManager.GetString("SetDisplayDisconnected", resourceCulture);
+
+            }
+
+        }
+
+        
+
+        /// <summary>
+
+        ///   Looks up a localized string similar to If this display is disconnected, Machitan uses the primary display..
+
+        /// </summary>
+
+        internal static string SetDisplayNote {
+
+            get {
+
+                return ResourceManager.GetString("SetDisplayNote", resourceCulture);
+
+            }
+
+        }
+
+        
+
+        /// <summary>
+
+        ///   Looks up a localized string similar to {0} (primary).
+
+        /// </summary>
+
+        internal static string SetDisplayPrimaryName {
+
+            get {
+
+                return ResourceManager.GetString("SetDisplayPrimaryName", resourceCulture);
+
+            }
+
+        }
+
+        
+
+        /// <summary>
+
         ///   Looks up a localized string similar to Drag to move it. Alt+Up or Alt+Down moves it with the keyboard..
 
         /// </summary>
@@ -6478,6 +6640,24 @@ namespace Machitan {
             get {
 
                 return ResourceManager.GetString("SetFindName", resourceCulture);
+
+            }
+
+        }
+
+        
+
+        /// <summary>
+
+        ///   Looks up a localized string similar to Follow the bar.
+
+        /// </summary>
+
+        internal static string SetFollowBarDisplay {
+
+            get {
+
+                return ResourceManager.GetString("SetFollowBarDisplay", resourceCulture);
 
             }
 
@@ -7918,6 +8098,24 @@ namespace Machitan {
             get {
 
                 return ResourceManager.GetString("SetPreviewsAs", resourceCulture);
+
+            }
+
+        }
+
+        
+
+        /// <summary>
+
+        ///   Looks up a localized string similar to Primary display.
+
+        /// </summary>
+
+        internal static string SetPrimaryDisplay {
+
+            get {
+
+                return ResourceManager.GetString("SetPrimaryDisplay", resourceCulture);
 
             }
 
@@ -14687,7 +14885,7 @@ namespace Machitan {
         }
 
         /// <summary>
-        ///   Looks up a localized string similar to Change wallpaper….
+        ///   Looks up a localized string similar to Change wallpaper&#x2026;.
         /// </summary>
 
         internal static string DtChangeWallpaper {
@@ -14701,7 +14899,7 @@ namespace Machitan {
         }
 
         /// <summary>
-        ///   Looks up a localized string similar to Add file or app icon….
+        ///   Looks up a localized string similar to Add file or app icon&#x2026;.
         /// </summary>
 
         internal static string DtAddIcon {
@@ -14715,7 +14913,7 @@ namespace Machitan {
         }
 
         /// <summary>
-        ///   Looks up a localized string similar to Add folder icon….
+        ///   Looks up a localized string similar to Add folder icon&#x2026;.
         /// </summary>
 
         internal static string DtAddFolderIcon {

@@ -10,7 +10,6 @@ using Machitan.Interop;
 using Machitan.Shell;
 using Microsoft.UI;
 using Microsoft.UI.Dispatching;
-using Microsoft.UI.Windowing;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Automation;
 using Microsoft.UI.Xaml.Controls;
@@ -359,13 +358,13 @@ public sealed partial class WinXMenuWindow : FlyoutWindow
         double contentWidth = mainWidth + SubGapDip + subWidth;
         double contentHeight = Math.Max(mainHeight, _subTopDip + subHeight);
 
-        double scale = Scale();
+        double scale = ScaleForWindow(Host.BarHandle);
         int pad = (int)Math.Round(PadDip * scale);
         int gap = (int)Math.Round(GapToBarDip * scale);
         int width = (int)Math.Round((contentWidth + (2 * PadDip)) * scale);
         int height = (int)Math.Round((contentHeight + (2 * PadDip)) * scale);
-        RectInt32 screen = DisplayArea.Primary.OuterBounds;
         RECT anchor = Host.ElementRect(new CustomTarget(CustomPiece.Start)) ?? Host.BarRect;
+        RectInt32 screen = PopupPlacement.ScreenOf(anchor);
         bool barOnTop = Host.Settings.Current.DockEdge == DockEdge.Top;
 
         // The submenu goes right of the menu when there is room, else left of it.

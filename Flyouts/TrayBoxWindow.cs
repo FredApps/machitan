@@ -6,7 +6,6 @@ using Machitan.Interop;
 using Machitan.Shell;
 using Microsoft.UI;
 using Microsoft.UI.Dispatching;
-using Microsoft.UI.Windowing;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Automation;
 using Microsoft.UI.Xaml.Controls;
@@ -372,14 +371,14 @@ public sealed partial class TrayBoxWindow : FlyoutWindow
     /// <summary>Centred on the ^ button, above the bar (below a top bar), kept on the screen.</summary>
     private void Place()
     {
-        double scale = Scale();
-        RectInt32 screen = DisplayArea.Primary.OuterBounds;
+        double scale = ScaleForWindow(Host.PopupBarHandle);
+        RectInt32 screen = PopupPlacement.ScreenOf(_anchor);
         int width = (int)Math.Round((_box.Width + (2 * PadDip)) * scale);
         int height = (int)Math.Round((_box.Height + (2 * PadDip)) * scale);
         int pad = (int)Math.Round(PadDip * scale);
         int gap = (int)Math.Round(GapToBarDip * scale);
 
-        RECT bar = Host.BarRect;
+        RECT bar = Host.PopupBarRect;
         bool top = Host.Settings.Current.DockEdge == DockEdge.Top;
         int x = ((_anchor.Left + _anchor.Right) / 2) - (width / 2);
         int y = top ? bar.Bottom + gap - pad : bar.Top - gap - height + pad;

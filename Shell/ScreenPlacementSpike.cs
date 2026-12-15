@@ -66,29 +66,16 @@ internal sealed class ScreenPlacementSpike
             return true;
         }
 
-        const string prefix = "DISPLAY";
-        if (!value.StartsWith(prefix, StringComparison.OrdinalIgnoreCase) || value.Length == prefix.Length)
-        {
-            return false;
-        }
-
-        foreach (char digit in value.AsSpan(prefix.Length))
-        {
-            if (digit is < '0' or > '9')
-            {
-                return false;
-            }
-        }
-
-        return true;
+        return Config.ShellSettings.NormalizeDisplay(value).Length != 0;
     }
 
-    private static string ShortName(string device)
+    internal static string ShortName(string device)
     {
         return device.StartsWith(DevicePrefix, StringComparison.Ordinal) ? device[DevicePrefix.Length..] : device;
     }
 
-    internal static User32.SpikeDisplay? SelectDisplay(IReadOnlyList<User32.SpikeDisplay> displays, string choice, out bool fallback)
+    internal static User32.SpikeDisplay? SelectDisplay(IReadOnlyList<User32.SpikeDisplay> displays, string choice, out bool fallback,
+        bool secondaryOnly = false)
     {
         User32.SpikeDisplay? primary = null;
         foreach (User32.SpikeDisplay display in displays)
@@ -96,7 +83,7 @@ internal sealed class ScreenPlacementSpike
             if (ShortName(display.Name).Equals(choice, StringComparison.OrdinalIgnoreCase))
             {
                 fallback = false;
-                return display;
+                return secondaryOnly && display.Primary ? null : display;
             }
 
             if (display.Primary)
@@ -106,7 +93,7 @@ internal sealed class ScreenPlacementSpike
         }
 
         fallback = !choice.Equals(Primary, StringComparison.OrdinalIgnoreCase);
-        return primary;
+        return secondaryOnly ? null : primary;
     }
 
     internal sealed class Target
@@ -122,15 +109,17 @@ internal sealed class ScreenPlacementSpike
         }
 
         /// <summary>Put the real HWND on the target before asking Windows for its effective DPI.</summary>
-        internal bool TryPrepare(nint hwnd, out User32.SpikeDisplay display, out double scale)
+        internal bool TryPrepare(nint hwnd, out User32.SpikeDisplay display, out double scale, string? savedChoice = null,
+            bool secondaryOnly = false)
         {
             display = default;
             scale = 1;
             try
             {
-                if (SelectDisplay(User32.EnumerateSpikeDisplays(), _choice, out bool fallback) is not User32.SpikeDisplay resolved)
+                string failureAction = secondaryOnly ? "keeping the extra window hidden." : "using normal placement.";
+                if (SelectDisplay(User32.EnumerateSpikeDisplays(), savedChoice ?? _choice, out bool fallback, secondaryOnly) is not User32.SpikeDisplay resolved)
                 {
-                    Note("no target display available; using normal placement.", warn: true);
+                    Note("no target display available; " + failureAction, warn: true);
                     return false;
                 }
 
@@ -146,7 +135,7 @@ internal sealed class ScreenPlacementSpike
                             width, height, User32.SWP_NOZORDER | User32.SWP_NOACTIVATE)
                         || User32.MonitorFromWindow(hwnd, 0) != resolved.Handle)
                     {
-                        Note("could not move the window to its target; using normal placement.", warn: true);
+                        Note("could not move the window to its target; " + failureAction, warn: true);
                         return false;
                     }
                 }
@@ -154,18 +143,21 @@ internal sealed class ScreenPlacementSpike
                 uint dpi = User32.GetDpiForWindow(hwnd);
                 if (dpi == 0)
                 {
-                    Note("Windows returned no window DPI; using normal placement.", warn: true);
+                    Note("Windows returned no window DPI; " + failureAction, warn: true);
                     return false;
                 }
 
                 display = resolved;
                 scale = dpi / 96.0;
-                Note($"{(fallback ? "target missing; fallback to primary " : "")}{ShortName(resolved.Name)} at {dpi} DPI.");
+                if (!secondaryOnly)
+                {
+                    Note($"{(fallback ? "target missing; fallback to primary " : "")}{ShortName(resolved.Name)} at {dpi} DPI.");
+                }
                 return true;
             }
             catch (Exception)
             {
-                Note("display placement failed; using normal placement.", warn: true);
+                Note("display placement failed.", warn: true);
                 return false;
             }
         }
@@ -178,7 +170,7 @@ internal sealed class ScreenPlacementSpike
             }
 
             _lastStatus = status;
-            string message = "Multi-monitor spike: " + _surface + " " + status;
+            string message = "Monitor placement: " + _surface + " " + status;
             if (warn)
             {
                 Log.Warn(message);

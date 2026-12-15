@@ -56,6 +56,7 @@ public abstract partial class CornerWidgetWindow : Window
     private readonly DispatcherQueueTimer _heal;
     private WindowSubclass? _subclass;
     private RECT _placed;
+    private RECT _monitor;
     private bool _started;
     private bool _closed;
 
@@ -66,9 +67,10 @@ public abstract partial class CornerWidgetWindow : Window
     private bool _onTop = true;
 
     /// <param name="widthDip">The window's fixed content width; the widget's shape is never wider.</param>
-    private protected CornerWidgetWindow(ShellHost host, string name, double widthDip)
+    private protected CornerWidgetWindow(ShellHost host, string name, double widthDip, string? fixedDisplay)
     {
         Host = host;
+        FixedDisplay = fixedDisplay;
         _name = name;
         _widthDip = widthDip;
         Title = "Machitan " + name;
@@ -128,6 +130,8 @@ public abstract partial class CornerWidgetWindow : Window
 
     /// <summary>True while the widget is on screen.</summary>
     internal bool IsShown { get; private set; }
+    internal string? FixedDisplay { get; }
+    internal nint Handle => Hwnd;
 
     /// <summary>Which custom-mode piece this widget is.</summary>
     private protected abstract CustomPiece Piece { get; }
@@ -135,7 +139,7 @@ public abstract partial class CornerWidgetWindow : Window
     /// <summary>Where the widget's shape is on screen (physical pixels), for custom mode's badge; null when hidden.</summary>
     internal RECT? ShapeScreenRect()
     {
-        if (!IsShown || _closed || !User32.GetWindowRect(Hwnd, out RECT window))
+        if (!IsShown || _closed || (FixedDisplay is not null && _placed.Width <= 0) || !User32.GetWindowRect(Hwnd, out RECT window))
         {
             return null;
         }
@@ -285,16 +289,21 @@ public abstract partial class CornerWidgetWindow : Window
             nint bar = Host.BarHandle;
             RECT work;
             double scale;
-            bool sharesBarMonitor = true;
-            if (Host.MonitorSpike is { } spike && spike.Corners.TryPrepare(Hwnd, out User32.SpikeDisplay display, out scale))
+            if (Host.HasMonitorPlacement && Host.TryPlaceOnDisplay(Hwnd, out User32.SpikeDisplay display, out scale, fixedDisplay: FixedDisplay))
             {
                 work = display.Work;
-                sharesBarMonitor = Host.BarMonitorBounds.SameAs(display.Bounds);
+                _monitor = display.Bounds;
             }
             else
             {
+                if (FixedDisplay is not null)
+                {
+                    HideUnplacedCopy();
+                    return;
+                }
+
                 nint near = bar != 0 ? bar : Hwnd;
-                if (!User32.TryGetWorkArea(near, out work))
+                if (!User32.TryGetWorkArea(near, out work) || !User32.TryGetMonitorRect(near, out _monitor))
                 {
                     return;
                 }
@@ -321,16 +330,17 @@ public abstract partial class CornerWidgetWindow : Window
             // begins (its left end in a left corner, its right end in a right corner), "offset"
             // how far along the row this widget is, "row" the whole row's width.
             int offset = (int)Math.Round(Host.WidthBefore(this) * scale);
-            int row = (int)Math.Round(Host.CornerRowWidth(corner) * scale);
+            int row = (int)Math.Round(Host.CornerRowWidth(corner, FixedDisplay) * scale);
             // Beside a docked sidebar on this side, or at the screen's edge past it while it
             // leaves room for the indicators (ShellHost.CornerSideEdge).
             int workEdge = left ? work.Left : work.Right;
-            int start = (sharesBarMonitor ? Host.CornerSideEdge(left, workEdge) : workEdge) + (left ? side : -side);
+            bool onMainBarDisplay = Host.BarMonitorBounds.SameAs(_monitor);
+            int start = (onMainBarDisplay ? Host.CornerSideEdge(left, workEdge) : workEdge) + (left ? side : -side);
 
             // Visible top of the widgets' row (the window starts one pad above it).
             int lineTop;
-            RECT barRect = Host.BarRect;
-            if (sharesBarMonitor && Host.BarOnEdge(top))
+            RECT barRect = Host.BarOnDisplay(_monitor)?.BarScreenRect ?? default;
+            if (barRect.Width > 0 && top == (Host.Settings.Current.DockEdge == DockEdge.Top))
             {
                 int bandTop = ((barRect.Top + barRect.Bottom) / 2) - (line / 2);
                 bool clear = left ? start + row + gap <= barRect.Left : start - row - gap >= barRect.Right;
@@ -354,7 +364,7 @@ public abstract partial class CornerWidgetWindow : Window
             else
             {
                 // The free edge: in Machitan's strip when one is kept there, else the work area.
-                RECT? strip = sharesBarMonitor ? Host.StripOn(top) : null;
+                RECT? strip = Host.StripOn(_monitor, top);
                 lineTop = top
                     ? (strip?.Top ?? work.Top) + edge
                     : (strip?.Bottom ?? work.Bottom) - edge - line;
@@ -372,7 +382,7 @@ public abstract partial class CornerWidgetWindow : Window
                 OnCornerChanged(left);
             }
 
-            if (rect.SameAs(_placed) && (Host.MonitorSpike is null
+            if (rect.SameAs(_placed) && (!Host.HasMonitorPlacement
                 || (User32.GetWindowRect(Hwnd, out RECT current) && rect.SameAs(current))))
             {
                 return;
@@ -380,6 +390,7 @@ public abstract partial class CornerWidgetWindow : Window
 
             if (!User32.SetWindowPos(Hwnd, User32.HWND_TOPMOST, x, y, width, height, User32.SWP_NOACTIVATE))
             {
+                HideUnplacedCopy();
                 Log.Warn(_name + ": Windows refused the window position.");
                 return;
             }
@@ -387,10 +398,25 @@ public abstract partial class CornerWidgetWindow : Window
             _placed = rect;
             _cutter.Invalidate();
             OnPlaced();
+            if (FixedDisplay is not null && !User32.IsWindowVisible(Hwnd))
+            {
+                AppWindow.Show(false);
+            }
         }
         catch (Exception ex)
         {
+            HideUnplacedCopy();
             Log.Error(_name + ": placing it failed.", ex);
+        }
+    }
+
+    private void HideUnplacedCopy()
+    {
+        if (FixedDisplay is not null)
+        {
+            _placed = default;
+            _monitor = default;
+            User32.ShowWindow(Hwnd, User32.SW_HIDE);
         }
     }
 
@@ -408,7 +434,7 @@ public abstract partial class CornerWidgetWindow : Window
             return false;
         }
 
-        if (Host.DynalandZoneInBarBand is (int zoneLeft, int zoneRight))
+        if (Host.DynalandZoneInBarBand(_monitor) is (int zoneLeft, int zoneRight))
         {
             return left ? afterBar + row + gap <= zoneLeft : afterBar - row - gap >= zoneRight;
         }
@@ -436,7 +462,10 @@ public abstract partial class CornerWidgetWindow : Window
     private protected void UpdateVisibility()
     {
         ShellSettings settings = Host.Settings.Current;
-        bool want = _started && !_closed && IsEnabled(settings) && HasContent && !Host.FullScreenAppInFront;
+        bool fullScreen = settings.IndicatorDisplay == ShellSettings.AllDisplays && Host.MonitorSpike is null
+            ? Host.FullScreenOnDisplay(_monitor) : Host.FullScreenAppInFront;
+        bool want = _started && !_closed && IsEnabled(settings) && HasContent && !fullScreen
+            && (FixedDisplay is null || settings.IndicatorDisplay == ShellSettings.AllDisplays);
         if (want == IsShown)
         {
             return;
@@ -447,9 +476,11 @@ public abstract partial class CornerWidgetWindow : Window
         {
             _placed = default;
             Place();
-            AppWindow.Show(false);
-            User32.SetWindowPos(Hwnd, User32.HWND_TOPMOST, 0, 0, 0, 0,
-                User32.SWP_NOMOVE | User32.SWP_NOSIZE | User32.SWP_NOACTIVATE);
+            if (FixedDisplay is null)
+            {
+                AppWindow.Show(false);
+                KeepOnTop();
+            }
         }
         else
         {
@@ -606,7 +637,7 @@ public abstract partial class CornerWidgetWindow : Window
             DispatcherQueue.TryEnqueue(() =>
             {
                 _placed = default;
-                if (Host.MonitorSpike is not null)
+                if (Host.HasMonitorPlacement)
                 {
                     Host.LayoutCorners();
                 }

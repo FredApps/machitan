@@ -7,7 +7,7 @@ using Machitan.Shell;
 namespace Machitan.Widgets;
 
 /// <summary>
-/// Keeps a strip at the free edge of the bar's screen (the edge without the bar: the top while
+/// Keeps a strip at the free edge of a screen (the edge without the bar: the top while
 /// the bar is at the bottom, the bottom while it is at the top) for the corner widgets and
 /// Dynaland there, through the Windows AppBar system, so maximised windows stay clear of them.
 /// It is an AppBar of its own, owned by a window made here; the bar's own AppBar is never
@@ -31,6 +31,9 @@ internal sealed class TopStrip : IDisposable
     private bool _registered;
     private RECT _monitor;
     private int _thickness;
+    private double _dip;
+    private long _retryAfter;
+    private bool _applying;
     private bool _top = true;
     private RECT _granted;
     private bool _windowFailed;
@@ -42,47 +45,53 @@ internal sealed class TopStrip : IDisposable
     internal event Action? Applied;
 
     /// <summary>The strip Windows gave, or null when none is kept.</summary>
-    internal RECT? Granted => _registered ? _granted : null;
+    internal RECT? Granted => _registered && _granted.Width > 0 ? _granted : null;
+    internal nint Handle => _hwnd;
+    internal double Scale { get; private set; } = 1;
 
     /// <summary>True when the strip is (or would be) at the top edge; false at the bottom.</summary>
     internal bool OnTop => _top;
 
     /// <summary>
-    /// Keeps a strip <paramref name="thickness"/> pixels tall at the top (or bottom) of the
+    /// Keeps a strip <paramref name="dip"/> DIPs tall at the top (or bottom) of the
     /// monitor; 0 gives it back.
     /// </summary>
-    internal void Set(RECT monitor, int thickness, bool top)
+    internal void Set(RECT monitor, double dip, bool top)
     {
-        if (thickness <= 0)
+        if (dip <= 0)
         {
             Release();
             return;
         }
 
-        if (_registered && top != _top)
+        if (_registered && (top != _top || !monitor.SameAs(_monitor)))
         {
-            // Another edge: give this one back and take the other.
+            // Another edge or monitor: give this one back before taking the new one.
             Release();
         }
 
-        if (_registered && thickness == _thickness && monitor.SameAs(_monitor))
-        {
-            return;
-        }
-
-        _top = top;
-
-        if (!EnsureWindow())
+        if (!EnsureWindow() || Environment.TickCount64 < _retryAfter)
         {
             return;
         }
 
         if (!_registered)
         {
+            int y = top ? monitor.Top : monitor.Bottom - 1;
+            // The native strip HWND supplies the target's DPI even when there is no bar there.
+            if (!User32.SetWindowPos(_hwnd, 0, monitor.Left, y, 1, 1, User32.SWP_NOACTIVATE | User32.SWP_NOZORDER)
+                || !User32.TryGetMonitorRect(_hwnd, out RECT actual) || !actual.SameAs(monitor))
+            {
+                _retryAfter = Environment.TickCount64 + 500;
+                Log.Warn("Top strip: its window could not move to the target monitor; no strip is kept.");
+                return;
+            }
+
             APPBARDATA registration = NewData();
             registration.uCallbackMessage = CallbackMessage;
             if (Shell32.SHAppBarMessage(Shell32.ABM_NEW, ref registration) == 0)
             {
+                _retryAfter = Environment.TickCount64 + 500;
                 Log.Warn("Strip: Windows refused the reservation; maximised windows can reach under the widgets at the free edge.");
                 return;
             }
@@ -90,10 +99,22 @@ internal sealed class TopStrip : IDisposable
             _registered = true;
         }
 
+        uint dpi = User32.GetDpiForWindow(_hwnd);
+        Scale = (dpi == 0 ? 96 : dpi) / 96.0;
+        int thickness = (int)Math.Round(dip * Scale);
+        _dip = dip;
+        _top = top;
+        if (Granted is not null && thickness == _thickness && monitor.SameAs(_monitor))
+        {
+            return;
+        }
+
         _monitor = monitor;
         _thickness = thickness;
-        Apply();
-        Log.Info("Strip: " + thickness + " px kept free at the " + (_top ? "top" : "bottom") + " for the corner widgets and Dynaland.");
+        if (Apply())
+        {
+            Log.Info($"Strip: {thickness} px kept free at the {(_top ? "top" : "bottom")} of the display at {monitor.Left},{monitor.Top}.");
+        }
     }
 
     /// <summary>
@@ -107,10 +128,8 @@ internal sealed class TopStrip : IDisposable
             return;
         }
 
-        APPBARDATA data = NewData();
-        Shell32.SHAppBarMessage(Shell32.ABM_REMOVE, ref data);
-        _registered = false;
-        Set(_monitor, _thickness, _top);
+        Release();
+        Set(_monitor, _dip, _top);
     }
 
     /// <summary>Gives the strip back. Safe to call when nothing is kept.</summary>
@@ -122,8 +141,9 @@ internal sealed class TopStrip : IDisposable
         }
 
         APPBARDATA data = NewData();
-        Shell32.SHAppBarMessage(Shell32.ABM_REMOVE, ref data);
         _registered = false;
+        _granted = default;
+        Shell32.SHAppBarMessage(Shell32.ABM_REMOVE, ref data);
         if (_hwnd != 0)
         {
             User32.ShowWindow(_hwnd, User32.SW_HIDE);
@@ -145,7 +165,20 @@ internal sealed class TopStrip : IDisposable
     }
 
     /// <summary>Asks Windows for the strip (it may shift it below other top app bars), then takes it.</summary>
-    private void Apply()
+    private bool Apply()
+    {
+        _applying = true;
+        try
+        {
+            return ApplyPosition();
+        }
+        finally
+        {
+            _applying = false;
+        }
+    }
+
+    private bool ApplyPosition()
     {
         APPBARDATA data = Proposed();
         Shell32.SHAppBarMessage(Shell32.ABM_QUERYPOS, ref data);
@@ -158,7 +191,15 @@ internal sealed class TopStrip : IDisposable
             data.rc.Top = data.rc.Bottom - _thickness;
         }
 
-        Shell32.SHAppBarMessage(Shell32.ABM_SETPOS, ref data);
+        if (!AppBarHost.IsOnMonitor(data.rc, _monitor)
+            || Shell32.SHAppBarMessage(Shell32.ABM_SETPOS, ref data) == 0
+            || !AppBarHost.IsOnMonitor(data.rc, _monitor))
+        {
+            _retryAfter = Environment.TickCount64 + 500;
+            Release();
+            Log.Warn($"Strip: Windows did not grant a strip on the display at {_monitor.Left},{_monitor.Top}.");
+            return false;
+        }
         _granted = data.rc;
 
         // The window goes where the strip is (see the class notes), then Windows is told it moved.
@@ -171,6 +212,7 @@ internal sealed class TopStrip : IDisposable
         APPBARDATA moved = NewData();
         Shell32.SHAppBarMessage(AbmWindowPosChanged, ref moved);
         Applied?.Invoke();
+        return true;
     }
 
     private APPBARDATA Proposed()
@@ -237,13 +279,14 @@ internal sealed class TopStrip : IDisposable
             return false;
         }
 
-        if ((uint)wParam == Shell32.ABN_POSCHANGED && _registered)
+        if ((uint)wParam == Shell32.ABN_POSCHANGED && Granted is not null && !_applying)
         {
             // Something else changed. Only act when Windows would now put the strip elsewhere,
             // so two app bars never keep answering each other.
             APPBARDATA data = Proposed();
             Shell32.SHAppBarMessage(Shell32.ABM_QUERYPOS, ref data);
-            bool moved = _top ? data.rc.Top != _granted.Top : data.rc.Bottom != _granted.Bottom;
+            bool moved = (_top ? data.rc.Top != _granted.Top : data.rc.Bottom != _granted.Bottom)
+                || data.rc.Left != _granted.Left || data.rc.Right != _granted.Right;
             if (moved)
             {
                 Apply();

@@ -160,10 +160,13 @@ public sealed partial class CalendarFlyout : FlyoutWindow
     private protected override void OnHiding()
     {
         _clock.Stop();
+        Anchor = null;
     }
 
-    /// <summary>Opens by the info line while it is shown.</summary>
-    private protected override Machitan.Interop.RECT? WidgetAnchor => Host.InfoLineRect();
+    /// <summary>The info line that opened this calendar (Win+N uses the main one).</summary>
+    internal InfoLineWindow? Anchor { get; set; }
+    private protected override Machitan.Interop.RECT? WidgetAnchor => Anchor?.ShapeScreenRect();
+    private protected override nint WidgetAnchorHandle => Anchor?.Handle ?? 0;
 
     /// <summary>Follows the seconds and fold settings, also when settings.json is edited by hand.</summary>
     private protected override void OnSettingsApplied(ShellSettings settings)

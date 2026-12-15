@@ -32,28 +32,54 @@ internal static unsafe partial class NearbySharingSpike
             return;
         }
 
+        _ = Apply(toggle, requested: null, diagnostic: true);
+    }
+
+    internal static SwitchState ReadState() => Apply(false, null, false);
+
+    internal static bool Set(bool on) => Apply(false, on, true) == (on ? SwitchState.On : SwitchState.Off);
+
+    private static SwitchState Apply(bool toggle, bool? requested, bool diagnostic)
+    {
         try
         {
             int policyResult = CDPIsEnabled(out int permitted);
             if (policyResult < 0 || permitted != 1)
             {
-                Log.Warn($"Nearby sharing spike: Windows did not permit CDP (HRESULT 0x{policyResult:X8}). No change attempted.");
-                return;
+                if (diagnostic)
+                {
+                    Log.Warn($"Nearby sharing: Windows did not permit CDP (HRESULT 0x{policyResult:X8}). No change attempted.");
+                }
+
+                return SwitchState.Unavailable;
             }
 
             using RegistryKey? readKey = Registry.CurrentUser.OpenSubKey(CdpKey, writable: false);
             NearbySharingValues before = ReadNearbySharingValues(readKey);
             int announced = ReadNearbySharingNotification(out int queryResult);
-            Log.Info($"Nearby sharing spike: stored={DescribeNearbySharingMode(before.Near)}; notified={DescribeNearbySharingMode(announced)}; query NTSTATUS=0x{queryResult:X8}; session={before.Session}; other channel={before.Other}.");
-            if (!toggle)
+            if (diagnostic)
             {
-                return;
+                Log.Info($"Nearby sharing: stored={DescribeNearbySharingMode(before.Near)}; notified={DescribeNearbySharingMode(announced)}; query NTSTATUS=0x{queryResult:X8}.");
+            }
+
+            if (!toggle && !requested.HasValue && before.Near == announced && before.Near is 2 or 3)
+            {
+                return SwitchState.OnLocked;
             }
 
             if (announced != before.Near || !TryPlanNearbySharingToggle(before, out NearbySharingValues target) || !NearbyRadioFlagsClear(readKey))
             {
-                Log.Warn("Nearby sharing spike: stored and notified states must agree, CDP values must be consistent, and radio flags must be clear. Only Off and My devices only can be toggled. No change attempted.");
-                return;
+                if (diagnostic && (toggle || requested.HasValue))
+                {
+                    Log.Warn("Nearby sharing: only consistent Off and My devices only states with clear radio flags can be changed.");
+                }
+
+                return SwitchState.Unavailable;
+            }
+
+            if ((!toggle && !requested.HasValue) || requested == (before.Near == 1))
+            {
+                return before.Near == 1 ? SwitchState.On : SwitchState.Off;
             }
 
             using RegistryKey? writeKey = Registry.CurrentUser.OpenSubKey(CdpKey, writable: true);
@@ -61,12 +87,12 @@ internal static unsafe partial class NearbySharingSpike
                 || ReadNearbySharingNotification(out _) != before.Near)
             {
                 Log.Warn("Nearby sharing spike: state changed or the key is unavailable. No change attempted.");
-                return;
+                return SwitchState.Unavailable;
             }
 
             if (!WriteNearbySharingChange(writeKey, before, target))
             {
-                return;
+                return SwitchState.Unavailable;
             }
 
             Thread.Sleep(1000);
@@ -75,6 +101,7 @@ internal static unsafe partial class NearbySharingSpike
             if (after == target && afterNotification == target.Near)
             {
                 Log.Info($"Nearby sharing spike: readback={DescribeNearbySharingMode(after.Near)}; verify Windows Settings and discovery.");
+                return after.Near == 1 ? SwitchState.On : SwitchState.Off;
             }
             else
             {
@@ -83,8 +110,13 @@ internal static unsafe partial class NearbySharingSpike
         }
         catch (Exception ex)
         {
-            Log.Warn($"Nearby sharing spike: probe stopped: {ex.GetType().Name} (0x{ex.HResult:X8}). No retry.");
+            if (diagnostic)
+            {
+                Log.Warn($"Nearby sharing: operation stopped: {ex.GetType().Name} (0x{ex.HResult:X8}). No retry.");
+            }
         }
+
+        return SwitchState.Unavailable;
     }
 
     private static bool TryPlanNearbySharingToggle(NearbySharingValues before, out NearbySharingValues target)

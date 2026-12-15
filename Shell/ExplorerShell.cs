@@ -21,7 +21,7 @@ namespace Machitan.Shell;
 ///
 /// Safety, the same ideas WinRust's rs-shell uses: never end Explorer in the middle of its
 /// autostart pass (it starts Run keys and Startup folder programs one at a time), give Store
-/// apps their ShellAppRuntime back, and always have a way back — a clean exit, the guardian
+/// apps their ShellAppRuntime back, and always have a way back - a clean exit, the guardian
 /// after a crash, or turning the setting off starts explorer.exe again. A marker file says
 /// "Machitan closed the shell", so any later Machitan process (or the guardian) can tell.
 /// Nothing here throws.
@@ -57,6 +57,12 @@ internal static class ExplorerShell
 
     /// <summary>Set once this run actually closed the shell explorer.exe.</summary>
     internal static bool Replaced { get; private set; }
+
+    /// <summary>True after Explorer came back on its own this run: the own desktop stays out of its way.</summary>
+    internal static bool StoodDown { get; private set; }
+
+    /// <summary>True while a restore, a recovery marker or an unfinished elevation still needs attention.</summary>
+    internal static bool RestorePending => Replaced || s_shellWasOurs || RestoreOwed() || File.Exists(StatePath());
 
     /// <summary>Fires on any thread whenever <see cref="Replaced"/> flips (hotkey ownership changes with it).</summary>
     internal static event Action<bool>? ReplacedChanged;
@@ -109,7 +115,7 @@ internal static class ExplorerShell
     /// <summary>
     /// Progman is not always explorer's: ShellAppRuntime.exe (started for Store apps) can end up
     /// owning the desktop window. Whatever owns it but is not explorer gets closed so the real
-    /// shell — or Machitan's desktop — is not stuck underneath it. COM servers respawn on demand.
+    /// shell - or Machitan's desktop - is not stuck underneath it. COM servers respawn on demand.
     /// </summary>
     private static void KillForeignDesktopOwner()
     {
@@ -164,8 +170,9 @@ internal static class ExplorerShell
     /// on the UI thread once the wait ends, before Explorer is closed, so Machitan's desktop
     /// is already there when Progman goes. Does nothing while a replace is in progress.
     /// </summary>
-    internal static void BeginReplace(DispatcherQueue queue, Action desktopReady)
+    internal static void BeginReplace(DispatcherQueue queue, Func<bool> desktopReady)
     {
+        StoodDown = false;
         int generation = Interlocked.Increment(ref s_generation);
         Thread thread = new(() => WaitAndReplace(queue, desktopReady, generation))
         {
@@ -175,7 +182,7 @@ internal static class ExplorerShell
         thread.Start();
     }
 
-    private static void WaitAndReplace(DispatcherQueue queue, Action desktopReady, int generation)
+    private static void WaitAndReplace(DispatcherQueue queue, Func<bool> desktopReady, int generation)
     {
         try
         {
@@ -252,19 +259,15 @@ internal static class ExplorerShell
                 }
             }
 
-            if (generation != Volatile.Read(ref s_generation))
-            {
-                return; // Off again while the desktop was being made; Explorer stays.
-            }
-
             // Machitan's desktop first: it is already placed at the bottom of the stacking
             // order, hidden under Progman until Explorer goes. It is made on the UI thread.
             using var ready = new ManualResetEventSlim(false);
-            queue.TryEnqueue(() =>
+            bool readyOk = false;
+            bool queued = queue.TryEnqueue(() =>
             {
                 try
                 {
-                    desktopReady();
+                    readyOk = desktopReady();
                 }
                 catch (Exception ex)
                 {
@@ -276,13 +279,35 @@ internal static class ExplorerShell
                 }
             });
 
-            ready.Wait(TimeSpan.FromSeconds(10));
+            if (!queued || !ready.Wait(TimeSpan.FromSeconds(10)) || !readyOk)
+            {
+                Log.Warn("Explorer: Machitan's own desktop was not ready; Explorer is left alone this run.");
+                RequestRestore();
+                return;
+            }
+
             Thread.Sleep(800);
+
+            if (generation != Volatile.Read(ref s_generation))
+            {
+                Log.Info("Explorer: replacing was cancelled before the handover; Explorer stays.");
+                RequestRestore();
+                return;
+            }
 
             if (pid != 0 && !AutoRestartIsZero())
             {
                 // The value went back (restore raced the kill): do not kill into a respawn.
                 Log.Warn("Explorer: auto-restart is on again; leaving Explorer alone this run.");
+                return;
+            }
+
+            // The recovery record must exist before Explorer goes. Otherwise a crash or kill
+            // in the handover (or a failed write) would leave no shell to bring Explorer back.
+            if (!WriteMarker())
+            {
+                Log.Warn("Explorer: the recovery record could not be written; Explorer is left alone this run.");
+                RequestRestore();
                 return;
             }
 
@@ -296,8 +321,15 @@ internal static class ExplorerShell
                 }
                 catch (Exception ex)
                 {
-                    Log.Error("Explorer: the shell explorer.exe could not be closed; Machitan's desktop stays hidden under it.", ex);
-                    return;
+                    if (ShellExplorerPid() != 0)
+                    {
+                        ClearMarker();
+                        Log.Error("Explorer: the shell explorer.exe could not be closed; Machitan's desktop stays hidden under it.", ex);
+                        RequestRestore();
+                        return;
+                    }
+
+                    Log.Info("Explorer: the shell explorer.exe had already closed; using Machitan's desktop.");
                 }
             }
             else
@@ -306,7 +338,6 @@ internal static class ExplorerShell
             }
 
             StartAppRuntime();
-            WriteMarker();
             Replaced = true;
             s_shellWasOurs = true;
             ReplacedChanged?.Invoke(true);
@@ -321,40 +352,56 @@ internal static class ExplorerShell
     internal static void Restore()
     {
         Interlocked.Increment(ref s_generation); // Any wait still running stops here.
-        RequestRestore(); // AutoRestartShell back to what it was, through the same task.
+        bool owed = RestorePending;
+        bool restartRestored = RequestRestore(); // AutoRestartShell back to what it was, through the same task.
+        bool shellRestored = true;
         try
         {
             // Owed when this run closed it, the marker says a past run did, or the shell was
             // ours and went missing since (it came back, then died again). Only start one when
             // none owns Progman: a bare explorer.exe with a shell already up just opens a window.
-            if ((Replaced || RestoreOwed() || s_shellWasOurs) && ShellExplorerPid() == 0)
+            if (owed && ShellExplorerPid() == 0)
             {
                 KillForeignDesktopOwner();
-                StartShellExplorer();
+                shellRestored = StartShellExplorer();
+                if (shellRestored)
+                {
+                    // Give Explorer time to create Progman before dropping the recovery record.
+                    for (int i = 0; i < 30 && ShellExplorerPid() == 0; i++)
+                    {
+                        Thread.Sleep(100);
+                    }
+
+                    shellRestored = ShellExplorerPid() != 0;
+                }
+
+                if (shellRestored)
+                {
+                    // The new taskbar exists now: apply the state it had before Machitan hid it.
+                    ExplorerTaskbar.Restore();
+                }
             }
         }
         catch (Exception ex)
         {
             Log.Error("Explorer: it could not be started again.", ex);
+            shellRestored = false;
         }
-        finally
-        {
-            try
-            {
-                if (File.Exists(AppPaths.ExplorerReplacedFile))
-                {
-                    File.Delete(AppPaths.ExplorerReplacedFile);
-                }
-            }
-            catch (Exception)
-            {
-                // A marker that cannot be deleted only costs one extra explorer.exe next time.
-            }
 
-            Replaced = false;
+        bool restored = !owed || (restartRestored && shellRestored);
+        if (restored)
+        {
+            ClearMarker();
             s_shellWasOurs = false;
-            ReplacedChanged?.Invoke(false);
         }
+        else
+        {
+            Log.Warn("Explorer: its restore is not confirmed yet; the recovery record is kept for a retry.");
+            s_shellWasOurs = true;
+        }
+
+        Replaced = false;
+        ReplacedChanged?.Invoke(false);
     }
 
     /// <summary>
@@ -369,7 +416,14 @@ internal static class ExplorerShell
         }
 
         Restore();
-        Log.Info("Guardian: explorer.exe was started again (Machitan had replaced it).");
+        if (ShellExplorerPid() != 0)
+        {
+            Log.Info("Guardian: explorer.exe is back (Machitan had replaced it).");
+        }
+        else
+        {
+            Log.Warn("Guardian: Explorer is not confirmed back yet; the recovery record is kept.");
+        }
     }
 
     /// <summary>
@@ -424,6 +478,7 @@ internal static class ExplorerShell
         // the shell was ours to give back.
         s_shellWasOurs = true;
         Replaced = false;
+        StoodDown = true;
         ReplacedChanged?.Invoke(false);
         return true;
     }
@@ -444,16 +499,33 @@ internal static class ExplorerShell
         }
     }
 
-    private static void WriteMarker()
+    private static bool WriteMarker()
     {
         try
         {
             AppPaths.EnsureDataFolder();
             File.WriteAllText(AppPaths.ExplorerReplacedFile, DateTime.Now.ToString("o", System.Globalization.CultureInfo.InvariantCulture));
+            return true;
         }
         catch (Exception ex)
         {
-            Log.Warn("Explorer: the marker could not be written; a crash now would leave no desktop until Explorer is started by hand.", ex);
+            Log.Warn("Explorer: the recovery record could not be written.", ex);
+            return false;
+        }
+    }
+
+    private static void ClearMarker()
+    {
+        try
+        {
+            if (File.Exists(AppPaths.ExplorerReplacedFile))
+            {
+                File.Delete(AppPaths.ExplorerReplacedFile);
+            }
+        }
+        catch (Exception)
+        {
+            // A marker that cannot be deleted only costs one extra explorer.exe next time.
         }
     }
 
@@ -565,17 +637,19 @@ internal static class ExplorerShell
     }
 
     /// <summary>Starts explorer.exe again as the shell, with the user's normal token.</summary>
-    private static void StartShellExplorer()
+    private static bool StartShellExplorer()
     {
         try
         {
             var start = new ProcessStartInfo("explorer.exe") { UseShellExecute = true };
             using Process? explorer = Process.Start(start);
             Log.Info("Explorer: explorer.exe started again" + (explorer is null ? "." : " (pid " + explorer.Id.ToString(System.Globalization.CultureInfo.InvariantCulture) + ")."));
+            return explorer is not null;
         }
         catch (Exception ex)
         {
             Log.Error("Explorer: explorer.exe could not be started.", ex);
+            return false;
         }
     }
 
@@ -600,11 +674,17 @@ internal static class ExplorerShell
 
     private static void ElevateDisable()
     {
+        int generation = Volatile.Read(ref s_generation);
         try
         {
             if (!EnsureTask())
             {
                 return; // The wait loop reports the timeout.
+            }
+
+            if (generation != Volatile.Read(ref s_generation))
+            {
+                return; // Replace Explorer was turned off while the task was being checked.
             }
 
             WriteOp("disable");
@@ -614,6 +694,17 @@ internal static class ExplorerShell
             {
                 Log.Warn("Explorer: the admin task did not run (schtasks ended with " + code + "); auto-restart stays on.");
             }
+            else if (generation != Volatile.Read(ref s_generation))
+            {
+                // The setting went off while the task ran. Put the original value back now
+                // rather than leaving auto-restart off until the next watch tick.
+                for (int i = 0; i < 30 && !File.Exists(StatePath()); i++)
+                {
+                    Thread.Sleep(50);
+                }
+
+                RequestRestore();
+            }
         }
         catch (Exception ex)
         {
@@ -622,13 +713,13 @@ internal static class ExplorerShell
     }
 
     /// <summary>Hands AutoRestartShell back through the same task. Does nothing when it was never turned off.</summary>
-    private static void RequestRestore()
+    private static bool RequestRestore()
     {
         try
         {
             if (!File.Exists(StatePath()))
             {
-                return; // Never disabled (or already restored): nothing owed.
+                return true; // Never disabled (or already restored): nothing owed.
             }
 
             WriteOp("restore");
@@ -637,11 +728,20 @@ internal static class ExplorerShell
             if (code != 0)
             {
                 Log.Warn("Explorer: the admin task did not restore auto-restart (schtasks ended with " + code + "); it stays off until the next restore.");
+                return false;
             }
+
+            for (int i = 0; i < 30 && File.Exists(StatePath()); i++)
+            {
+                Thread.Sleep(50);
+            }
+
+            return !File.Exists(StatePath());
         }
         catch (Exception ex)
         {
             Log.Warn("Explorer: auto-restart could not be handed back.", ex);
+            return false;
         }
     }
 

@@ -80,11 +80,14 @@ internal sealed class ShellHost
     private void StartTrayWhenWanted()
     {
         ShellSettings s = Settings.Current;
-        if (!_shuttingDown && (s.EnableDynaland || s.TrayOnBar || s.ReplaceExplorer))
+        if (!_shuttingDown && (s.EnableDynaland || s.TrayOnBar || (s.ReplaceExplorer && s.ShowExperimental)))
         {
             Tray.Start();
         }
     }
+
+    /// <summary>Replace Explorer is active only when both the experimental switch and the desktop switch are on.</summary>
+    internal bool ReplaceExplorerActive => Settings.Current.ReplaceExplorer && Settings.Current.ShowExperimental;
 
     /// <summary>Custom mode (Batch 7): picking, removing and choosing variants of the bar's elements.</summary>
     internal CustomMode Custom { get; }
@@ -844,7 +847,7 @@ internal sealed class ShellHost
     /// <summary>
     /// Explorer's taskbar window went away or came back (Replace Explorer, a crash, a restart):
     /// the bar's strip and the top strip register again with whoever answers AppBar messages
-    /// now — AppBarLocal while Explorer is gone, Explorer itself when it is back.
+    /// now - AppBarLocal while Explorer is gone, Explorer itself when it is back.
     /// </summary>
     private void OnExplorerTrayChanged(bool explorerBack)
     {
@@ -1523,14 +1526,14 @@ internal sealed class ShellHost
             return;
         }
 
-        if (Settings.Current.ReplaceExplorer)
+        if (ReplaceExplorerActive)
         {
             OwnDesktop?.Sync();
             if (!_replaceBegun && _queue is not null)
             {
                 _replaceBegun = true;
                 DispatcherQueue queue = _queue;
-                ExplorerShell.BeginReplace(queue, () => OwnDesktop?.Sync());
+                ExplorerShell.BeginReplace(queue, () => OwnDesktop?.Sync() == true);
             }
 
             // Windows asks for admin once (the task); the wait then sees AutoRestartShell = 0.

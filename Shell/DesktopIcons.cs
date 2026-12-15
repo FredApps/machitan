@@ -107,6 +107,7 @@ internal sealed class DesktopIconStore
             }
 
             var ids = new HashSet<string>(StringComparer.Ordinal);
+            bool lossy = false;
             foreach (JsonNode? entry in entries)
             {
                 if (entry is not JsonObject item
@@ -114,11 +115,13 @@ internal sealed class DesktopIconStore
                     || !TryText(item["Target"], out string target)
                     || target.Length == 0)
                 {
+                    lossy = true;
                     continue;
                 }
 
                 if (!ids.Add(id) || _items.Count >= MaxItems)
                 {
+                    lossy = true;
                     continue;
                 }
 
@@ -158,7 +161,14 @@ internal sealed class DesktopIconStore
                 if (icon.Folder.Length > 0 && !folderIds.Contains(icon.Folder))
                 {
                     icon.Folder = string.Empty;
+                    lossy = true;
                 }
+            }
+
+            if (lossy)
+            {
+                // A later save would drop what was skipped or repaired. Keep the original file untouched instead.
+                throw new JsonException("The desktop icons file has invalid or extra entries.");
             }
 
             Log.Info(Label + ": " + _items.Count.ToString(CultureInfo.InvariantCulture) + " icon(s) loaded.");
@@ -413,7 +423,7 @@ internal sealed class DesktopIconStore
 
             string copy = _file + ".unreadable-" + DateTime.Now.ToString("yyyyMMdd-HHmmss", CultureInfo.InvariantCulture);
             File.Copy(_file, copy, overwrite: false);
-            Log.Warn(Label + ": a copy of the unreadable file is kept at " + copy + ".");
+            Log.Warn(Label + ": a copy of the unreadable file was kept as " + Path.GetFileName(copy) + ".");
         }
         catch (Exception ex)
         {

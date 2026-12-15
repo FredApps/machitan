@@ -10,7 +10,7 @@ namespace Machitan.Shell;
 
 /// <summary>
 /// Machitan's own desktop (Settings > Desktop > Replace Explorer): one borderless window per
-/// monitor at the bottom of the stacking order, under everything — where Explorer's Progman
+/// monitor at the bottom of the stacking order, under everything - where Explorer's Progman
 /// sits. Created while the setting is on, whether or not Explorer has gone yet (hidden under
 /// Progman until it does, so there is no black gap). A slow timer also watches for Explorer
 /// coming back on its own: the windows then hide for the rest of the run rather than fight it.
@@ -76,20 +76,27 @@ internal sealed class OwnDesktop
     }
 
     /// <summary>Matches the windows to the setting and the monitors; safe to call any time.</summary>
-    internal void Sync()
+    internal bool Sync()
     {
         if (_closed)
         {
-            return;
+            return false;
         }
 
-        if (!_host.Settings.Current.ReplaceExplorer || ExplorerShell.ExplorerCameBack())
+        if (!_host.ReplaceExplorerActive || ExplorerShell.StoodDown)
         {
             CloseAll();
-            return;
+            return false;
+        }
+
+        if (ExplorerShell.Replaced && ExplorerShell.ExplorerCameBack())
+        {
+            CloseAll();
+            return false;
         }
 
         EnsureWindows();
+        return _windows.Count > 0;
     }
 
     /// <summary>Debounced Sync for window messages (display change) that can arrive in bursts.</summary>
@@ -114,9 +121,25 @@ internal sealed class OwnDesktop
 
     private void OnWatchTick()
     {
-        if (!_closed && _host.Settings.Current.ReplaceExplorer && ExplorerShell.ExplorerCameBack())
+        if (_closed)
         {
-            Sync();
+            return;
+        }
+
+        if (!_host.ReplaceExplorerActive || ExplorerShell.StoodDown)
+        {
+            CloseAll();
+            if (ExplorerShell.RestorePending)
+            {
+                ExplorerShell.Restore();
+            }
+
+            return;
+        }
+
+        if (ExplorerShell.Replaced && ExplorerShell.ExplorerCameBack())
+        {
+            CloseAll();
         }
     }
 

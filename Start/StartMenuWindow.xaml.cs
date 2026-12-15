@@ -794,7 +794,7 @@ public sealed partial class StartMenuWindow : Window
         _cutter.Resume();
 
         // Remember where the user put it: BesideBar's spot plus this offset. A centered
-        // menu has no offset — BesideBar already centres it at the new size.
+        // menu has no offset - BesideBar already centres it at the new size.
         try
         {
             double scale = Scale();
@@ -1486,9 +1486,8 @@ public sealed partial class StartMenuWindow : Window
                 if (match)
                 {
                     shown++;
+                    order.Add((rank, i));
                 }
-
-                order.Add((rank, i));
             }
 
             // The actions among them (not with "apps:"), ranked the same way; on equal fits the apps come first.

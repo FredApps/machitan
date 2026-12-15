@@ -61,7 +61,7 @@ internal static class FileSearch
                         return results;
                     }
 
-                    if (Path.GetFileName(file).Contains(query, StringComparison.CurrentCultureIgnoreCase))
+                    if (Path.GetFileName(file).Contains(query, StringComparison.OrdinalIgnoreCase))
                     {
                         results.Add(file);
                         if (results.Count >= maxResults)

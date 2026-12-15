@@ -13,7 +13,7 @@ namespace Machitan.Shell;
 /// first "Shell_TrayWnd" window, which is Machitan's tray receiver, and with no Explorer to
 /// relay them to somebody has to keep the work area. This keeps the list of registered app
 /// bars, answers QUERYPOS/SETPOS/GETTASKBARPOS through the caller's shared answer block (made
-/// for this process, so it locks directly — no relay copy), and writes the work area itself
+/// for this process, so it locks directly - no relay copy), and writes the work area itself
 /// with SPI_SETWORKAREA, the way WinRust's topbar does when it replaces Explorer.
 ///
 /// Tray thread only (called from TrayIconService's WM_COPYDATA handler). When Explorer's
@@ -53,6 +53,14 @@ internal static unsafe class AppBarLocal
     /// Returns false for messages it does not understand (they fall through to the old path).
     /// </summary>
     internal static bool TryHandle(nint window, byte* bytes, int length, out nint result)
+    {
+        lock (s_bars)
+        {
+            return TryHandleCore(window, bytes, length, out result);
+        }
+    }
+
+    private static bool TryHandleCore(nint window, byte* bytes, int length, out nint result)
     {
         result = 0;
         if (bytes == null || length != MessageSize)
@@ -121,7 +129,10 @@ internal static unsafe class AppBarLocal
     /// <summary>Explorer's taskbar is back (or Machitan is closing): this list is dropped.</summary>
     internal static void Reset()
     {
-        s_bars.Clear();
+        lock (s_bars)
+        {
+            s_bars.Clear();
+        }
     }
 
     private static bool Answer(nint window, byte* bytes, uint message, uint self, out nint result)

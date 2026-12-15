@@ -249,7 +249,7 @@ internal sealed unsafe class KeyboardService
     /// <summary>
     /// Drops every hotkey and asks Windows for them again on the keyboard thread. Needed when
     /// Explorer's shell comes or goes: it owns shortcuts like Win+E, and a registration made
-    /// while it lived dies with it — without this, those keys stay dead until Machitan restarts.
+    /// while it lived dies with it - without this, those keys stay dead until Machitan restarts.
     /// </summary>
     internal void Reregister()
     {

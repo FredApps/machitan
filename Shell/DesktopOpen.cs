@@ -13,6 +13,12 @@ internal static class DesktopOpen
     {
         try
         {
+            if (icon.Target.StartsWith("shell:AppsFolder\\", StringComparison.OrdinalIgnoreCase))
+            {
+                Launcher.Start(icon.Target);
+                return;
+            }
+
             if (icon.Target.StartsWith("shell:", StringComparison.OrdinalIgnoreCase))
             {
                 var start = new ProcessStartInfo("explorer.exe") { UseShellExecute = true };
@@ -25,7 +31,7 @@ internal static class DesktopOpen
         }
         catch (Exception ex)
         {
-            Log.Error("Desktop: an icon could not be opened (" + icon.Target + ").", ex);
+            Log.Warn("Desktop: an icon could not be opened (" + ex.GetType().Name + ").");
         }
     }
 }

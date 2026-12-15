@@ -131,7 +131,7 @@ internal static class SearchActions
 
         foreach (AppEntry app in host.Catalog.Apps)
         {
-            if (string.Equals(app.Name, name, StringComparison.CurrentCultureIgnoreCase))
+            if (string.Equals(app.Name, name, StringComparison.OrdinalIgnoreCase))
             {
                 return true;
             }

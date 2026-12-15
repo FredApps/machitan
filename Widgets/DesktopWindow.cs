@@ -34,7 +34,7 @@ namespace Machitan.Widgets;
 /// Machitan's own desktop for one monitor (Settings > Desktop > Replace Explorer): the
 /// wallpaper (a still in any format Windows decodes, a video, or a plain colour) with the
 /// user's own icons on it. It is a plain popup window that never activates, never shows in
-/// Alt+Tab or on the bar, and keeps itself at the bottom of the stacking order — where
+/// Alt+Tab or on the bar, and keeps itself at the bottom of the stacking order - where
 /// Explorer's Progman was. Shown while the setting is on even before Explorer closes (it sits
 /// hidden under Progman until then), so there is no black flash in between.
 /// </summary>
@@ -54,7 +54,8 @@ public sealed class DesktopWindow : Window
     };
 
     private readonly ShellHost _host;
-    private readonly DisplayMonitor _monitor;
+    private DisplayMonitor _monitor;
+    private double _scale;
     private readonly nint _hwnd;
     private readonly Grid _root;
     private readonly Grid _wallpaper;
@@ -95,7 +96,7 @@ public sealed class DesktopWindow : Window
         // Window stowed-crashes XAML while this never-activating window is in front.
         _folderGrid = new StackPanel();
         _folderTitle = new TextBlock { FontSize = 14, FontWeight = FontWeights.SemiBold, Margin = new Thickness(0, 0, 0, 8) };
-        // BISECT: Border+CornerRadius swapped for a plain Grid — a clip on this window may be the crash.
+        // BISECT: Border+CornerRadius swapped for a plain Grid - a clip on this window may be the crash.
         var folderPanel = new Grid
         {
             Background = new SolidColorBrush(Color.FromArgb(0xF2, 0x20, 0x20, 0x20)),
@@ -150,7 +151,7 @@ public sealed class DesktopWindow : Window
             _subclass.Dispose();
         };
 
-        Scale();
+        _scale = Scale();
         AppWindow.MoveAndResize(new RectInt32(_monitor.Bounds.Left, _monitor.Bounds.Top, _monitor.Bounds.Width, _monitor.Bounds.Height));
         AppWindow.Show(false);
         User32.SetWindowPos(_hwnd, HwndBottom, 0, 0, 0, 0,
@@ -208,15 +209,31 @@ public sealed class DesktopWindow : Window
     /// <summary>Re-fits the window when its monitor's bounds changed (resolution, arrangement).</summary>
     internal void SyncBounds(DisplayMonitor monitor)
     {
-        Windows.Graphics.PointInt32 at = AppWindow.Position;
-        Windows.Graphics.SizeInt32 size = AppWindow.Size;
-        if (at.X == monitor.Bounds.Left && at.Y == monitor.Bounds.Top
-            && size.Width == monitor.Bounds.Width && size.Height == monitor.Bounds.Height)
+        double scale = Scale();
+        bool changed = !_monitor.Bounds.SameAs(monitor.Bounds) || _monitor.Primary != monitor.Primary
+            || Math.Abs(scale - _scale) > 0.001;
+        _monitor = monitor;
+        try
         {
-            return;
+            Windows.Graphics.PointInt32 at = AppWindow.Position;
+            Windows.Graphics.SizeInt32 size = AppWindow.Size;
+            if (at.X != monitor.Bounds.Left || at.Y != monitor.Bounds.Top
+                || size.Width != monitor.Bounds.Width || size.Height != monitor.Bounds.Height)
+            {
+                AppWindow.MoveAndResize(new RectInt32(monitor.Bounds.Left, monitor.Bounds.Top, monitor.Bounds.Width, monitor.Bounds.Height));
+            }
+        }
+        catch (Exception ex)
+        {
+            Log.Warn("Desktop: the window could not follow its monitor.", ex);
         }
 
-        AppWindow.MoveAndResize(new RectInt32(monitor.Bounds.Left, monitor.Bounds.Top, monitor.Bounds.Width, monitor.Bounds.Height));
+        if (changed)
+        {
+            _scale = scale;
+            ApplyWallpaper();
+            RebuildIcons();
+        }
     }
 
     private void ConfigureWindow(nint hwnd)
@@ -267,7 +284,7 @@ public sealed class DesktopWindow : Window
                 System.Runtime.InteropServices.Marshal.WriteIntPtr(lParam, IntPtr.Size, HwndBottom);
             }
         }
-        else if (message == User32.WM_DISPLAYCHANGE)
+        else if (message == User32.WM_DISPLAYCHANGE || message == User32.WM_DPICHANGED)
         {
             _host.OwnDesktop?.SyncSoon();
         }
@@ -393,7 +410,7 @@ public sealed class DesktopWindow : Window
         }
         catch (Exception ex)
         {
-            Log.Warn("Desktop: the wallpaper could not be shown (" + path + ").", ex);
+            Log.Warn("Desktop: the wallpaper could not be shown (" + ex.GetType().Name + ").");
         }
     }
 
@@ -465,7 +482,7 @@ public sealed class DesktopWindow : Window
         }
         catch (Exception ex)
         {
-            Log.Warn("Desktop: the video wallpaper could not be played (" + path + ").", ex);
+            Log.Warn("Desktop: the video wallpaper could not be played (" + ex.GetType().Name + ").");
             ShowImage(path, fit);
         }
     }
@@ -662,8 +679,29 @@ public sealed class DesktopWindow : Window
             // Links have no content thumbnail; their icon comes from FileIcon only.
             string extension = Path.GetExtension(icon.Target);
             bool link = extension is ".lnk" or ".url" or ".website";
-            ImageSource? source = FileIcon(icon.Target, pixels)
-                ?? (link ? null : await ThumbnailAsync(icon.Target, pixels));
+            string target = icon.Target;
+            (IconPixels? Pixels, bool Exists, bool Folder) prepared = await Task.Run(() =>
+            {
+                IconPixels? found = FileIcon(target, pixels);
+                if (found is not null || link)
+                {
+                    return (found, found is not null, false);
+                }
+
+                bool folder = Directory.Exists(target);
+                return (null, folder || File.Exists(target), folder);
+            });
+            if (_closed || version != _iconVersion)
+            {
+                return;
+            }
+
+            ImageSource? source = prepared.Pixels is null ? null : ToBitmap(prepared.Pixels);
+            if (source is null && !link && prepared.Exists)
+            {
+                source = await ThumbnailAsync(target, pixels, prepared.Folder);
+            }
+
             if (source is null || _closed || version != _iconVersion)
             {
                 return;
@@ -675,12 +713,12 @@ public sealed class DesktopWindow : Window
         }
         catch (Exception ex)
         {
-            Machitan.Core.Log.Warn("Desktop icon thumbnail failed for " + icon.Target, ex);
+            Machitan.Core.Log.Warn("Desktop: an icon thumbnail failed (" + ex.GetType().Name + ").");
         }
     }
 
     /// <summary>The icon a shortcut or program file carries (what Explorer shows for it), or null.</summary>
-    private static ImageSource? FileIcon(string target, double pixels)
+    private static IconPixels? FileIcon(string target, double pixels)
     {
         try
         {
@@ -694,7 +732,7 @@ public sealed class DesktopWindow : Window
                 ShortcutInfo? info = ShortcutReader.Read(target);
                 if (info is null)
                 {
-                    Machitan.Core.Log.Info("Desktop icon: the shortcut could not be read: " + target);
+                    Machitan.Core.Log.Info("Desktop icon: the shortcut could not be read.");
                     return null;
                 }
 
@@ -720,29 +758,23 @@ public sealed class DesktopWindow : Window
             IconPixels? icon = IconReader.FromExecutable(path, size, index);
             if (icon is null)
             {
-                Machitan.Core.Log.Info("Desktop icon: no icon in " + path);
+                Machitan.Core.Log.Info("Desktop icon: the target has no icon.");
             }
 
-            return icon is null ? null : ToBitmap(icon);
+            return icon;
         }
         catch (Exception ex)
         {
-            Machitan.Core.Log.Warn("Desktop icon: icon read failed for " + target, ex);
+            Machitan.Core.Log.Warn("Desktop icon: the icon could not be read (" + ex.GetType().Name + ").");
             return null;
         }
     }
 
     /// <summary>The file's content thumbnail (photos, videos), as Windows draws it; null when there is none.</summary>
-    private static async Task<ImageSource?> ThumbnailAsync(string target, double pixels)
+    private static async Task<ImageSource?> ThumbnailAsync(string target, double pixels, bool folder)
     {
         // StorageFile insists on backslashes; a "/" path is refused as invalid.
         string path = target.Replace('/', '\\');
-        if (!Directory.Exists(path) && !File.Exists(path))
-        {
-            return null; // a dead target keeps the glyph, quietly
-        }
-
-        bool folder = Directory.Exists(path);
         uint size = (uint)Math.Ceiling(pixels);
         StorageItemThumbnail? thumbnail;
         if (folder)
@@ -760,7 +792,7 @@ public sealed class DesktopWindow : Window
         {
             if (thumbnail is null || thumbnail.Size == 0)
             {
-                Machitan.Core.Log.Info("Desktop icon: no thumbnail for " + target + " (" + (thumbnail is null ? "null" : "size " + thumbnail.Size) + ").");
+                Machitan.Core.Log.Info("Desktop icon: no thumbnail" + (thumbnail is null ? "." : " (size " + thumbnail.Size + ")."));
                 return null;
             }
 

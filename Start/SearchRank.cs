@@ -57,12 +57,12 @@ internal static class SearchRank
             return 0;
         }
 
-        if (name.Equals(text, StringComparison.CurrentCultureIgnoreCase))
+        if (name.Equals(text, StringComparison.OrdinalIgnoreCase))
         {
             return 0;
         }
 
-        int at = name.IndexOf(text, StringComparison.CurrentCultureIgnoreCase);
+        int at = name.IndexOf(text, StringComparison.OrdinalIgnoreCase);
         if (at == 0)
         {
             return 1;
@@ -78,7 +78,7 @@ internal static class SearchRank
                     return 2;
                 }
 
-                scan = scan + 1 < name.Length ? name.IndexOf(text, scan + 1, StringComparison.CurrentCultureIgnoreCase) : -1;
+                scan = scan + 1 < name.Length ? name.IndexOf(text, scan + 1, StringComparison.OrdinalIgnoreCase) : -1;
             }
         }
 

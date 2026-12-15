@@ -24,6 +24,8 @@ internal static class ExplorerTaskbar
 {
     private const string PrimaryClass = "Shell_TrayWnd";
     private const string SecondaryClass = "Shell_SecondaryTrayWnd";
+    private static bool s_haveMemoryState;
+    private static uint s_memoryState;
 
     /// <summary>
     /// Explorer's main taskbar window: a "Shell_TrayWnd" window of another process, the one
@@ -75,7 +77,7 @@ internal static class ExplorerTaskbar
             }
 
             uint current = GetState(tray);
-            SaveOriginalStateOnce(current);
+            SaveOriginalStateOnceOrWarn(current);
 
             if ((current & Shell32.ABS_AUTOHIDE) == 0)
             {
@@ -116,12 +118,16 @@ internal static class ExplorerTaskbar
         {
             nint tray = FindExplorerTray();
 
-            if (tray != 0 && TryReadOriginalState(out uint original))
+            if (tray != 0)
             {
-                SetState(tray, original);
-            }
+                if (TryReadOriginalState(out uint original))
+                {
+                    SetState(tray, original);
+                }
 
-            DeleteStateFile();
+                // Keep the original state until Explorer exists to receive it again.
+                DeleteStateFile();
+            }
 
             foreach (nint window in FindTaskbarWindows())
             {
@@ -208,16 +214,32 @@ internal static class ExplorerTaskbar
     /// If the file is already there, an earlier run ended without restoring. The state on
     /// file is then the real original, and the current state is our own change: keep the file.
     /// </summary>
-    private static void SaveOriginalStateOnce(uint state)
+    private static void SaveOriginalStateOnceOrWarn(uint state)
     {
         if (File.Exists(AppPaths.TaskbarStateFile))
         {
+            if (TryReadOriginalState(out uint saved))
+            {
+                s_memoryState = saved;
+                s_haveMemoryState = true;
+            }
+
             Log.Info("Explorer's taskbar state from an earlier run is still on file; keeping it.");
             return;
         }
 
-        AppPaths.EnsureDataFolder();
-        File.WriteAllText(AppPaths.TaskbarStateFile, state.ToString(CultureInfo.InvariantCulture));
+        s_memoryState = state;
+        s_haveMemoryState = true;
+        try
+        {
+            AppPaths.EnsureDataFolder();
+            File.WriteAllText(AppPaths.TaskbarStateFile, state.ToString(CultureInfo.InvariantCulture));
+        }
+        catch (Exception ex)
+        {
+            // Hiding the taskbar must not depend on being able to write our state file.
+            Log.Warn("Explorer's taskbar state could not be saved; it will still be hidden and is restored in memory for this run.", ex);
+        }
     }
 
     private static bool TryReadOriginalState(out uint state)
@@ -225,15 +247,34 @@ internal static class ExplorerTaskbar
         state = 0;
         if (!File.Exists(AppPaths.TaskbarStateFile))
         {
+            if (s_haveMemoryState)
+            {
+                state = s_memoryState;
+                return true;
+            }
+
             return false;
         }
 
         string text = File.ReadAllText(AppPaths.TaskbarStateFile).Trim();
-        return uint.TryParse(text, NumberStyles.Integer, CultureInfo.InvariantCulture, out state);
+        if (uint.TryParse(text, NumberStyles.Integer, CultureInfo.InvariantCulture, out state))
+        {
+            return true;
+        }
+
+        if (s_haveMemoryState)
+        {
+            state = s_memoryState;
+            return true;
+        }
+
+        return false;
     }
 
     private static void DeleteStateFile()
     {
+        s_haveMemoryState = false;
+        s_memoryState = 0;
         if (File.Exists(AppPaths.TaskbarStateFile))
         {
             File.Delete(AppPaths.TaskbarStateFile);

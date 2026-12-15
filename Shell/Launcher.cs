@@ -3,6 +3,7 @@ using System.Diagnostics;
 using System.IO;
 using System.Runtime.InteropServices;
 using Machitan.Core;
+using Machitan.Interop;
 
 namespace Machitan.Shell;
 
@@ -16,8 +17,7 @@ internal static class Launcher
     {
         // Bare explorer.exe with no shell running would become the shell again; while Machitan's
         // own desktop is up, "File Explorer" always means a folder window instead.
-        if (ExplorerShell.Replaced
-            && target.Equals("explorer.exe", StringComparison.OrdinalIgnoreCase))
+        if (ExplorerShell.Replaced && IsExplorer(target))
         {
             return ExplorerShell.OpenFileExplorer();
         }
@@ -55,9 +55,32 @@ internal static class Launcher
         }
         catch (Exception ex)
         {
-            Log.Error("Could not start: " + target, ex);
+            Log.Warn("Could not start the target (" + ex.GetType().Name + ").");
             return false;
         }
+    }
+
+    /// <summary>True for explorer.exe itself, a full path to it, or a shortcut that points at it.</summary>
+    private static bool IsExplorer(string target)
+    {
+        if (target.Equals("explorer.exe", StringComparison.OrdinalIgnoreCase))
+        {
+            return true;
+        }
+
+        string path = target;
+        if (path.EndsWith(".lnk", StringComparison.OrdinalIgnoreCase))
+        {
+            ShortcutInfo? info = ShortcutReader.Read(path);
+            if (info?.TargetPath is not string resolved)
+            {
+                return false;
+            }
+
+            path = resolved;
+        }
+
+        return Path.GetFileName(path).Equals("explorer.exe", StringComparison.OrdinalIgnoreCase);
     }
 
     internal static string ForAppId(string appUserModelId)
@@ -66,7 +89,7 @@ internal static class Launcher
     }
 
     /// <summary>
-    /// Starts a packaged app by its app ID through IApplicationActivationManager — the same
+    /// Starts a packaged app by its app ID through IApplicationActivationManager - the same
     /// call Explorer's taskbar makes, and the only one that works with no shell running.
     /// False when Windows refuses (the caller falls back to explorer.exe).
     /// </summary>
@@ -103,12 +126,14 @@ internal static class Launcher
     [CoClass(typeof(ApplicationActivationManager))]
     private interface IApplicationActivationManager
     {
+        [PreserveSig]
         int ActivateApplication(
             [MarshalAs(UnmanagedType.LPWStr)] string appUserModelId,
             [MarshalAs(UnmanagedType.LPWStr)] string arguments,
             uint options,
             out uint processId);
 
+        [PreserveSig]
         int ActivateForFile(
             [MarshalAs(UnmanagedType.LPWStr)] string appUserModelId,
             IntPtr itemArray,

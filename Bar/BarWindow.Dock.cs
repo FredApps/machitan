@@ -45,7 +45,15 @@ public sealed partial class BarWindow
     private const int PopInMs = 300;
     private const float IndicatorAppearFrom = 0.1f;
     private const int IndicatorMs = 250;
-    private const double LabelMaxWidthDip = 120;
+    private const double LabelMaxWidthDip = 160;
+    private const double LabelMinWidthDip = 48;
+
+    // Overflow fit (FitLabels): how wide labels may be right now, and whether the
+    // bar is too full for non-focused labels, or for labels at all.
+    private double _labelCapDip = LabelMaxWidthDip;
+    private bool _overflowFocusedOnly;
+    private bool _overflowIconOnly;
+    private bool _fittingLabels;
     private const double LabelPadLeftDip = 10;
     private const double LabelPadRightDip = 12;
 
@@ -73,9 +81,29 @@ public sealed partial class BarWindow
         internal Border Selection { get; }
 
         /// <summary>The app's name beside its icon (the "Icons with labels" variant), or null.</summary>
-        internal TextBlock? Label { get; set; }
+        internal FrameworkElement? Label { get; set; }
+
+        internal TextBlock? LabelName { get; set; }
+
+        /// <summary>Second line: the front window's title, when two-line labels are on.</summary>
+        internal TextBlock? LabelTitle { get; set; }
+
+        internal ColumnDefinition? LabelColumn { get; set; }
+
+        internal ColumnDefinition? IconColumn { get; set; }
 
         internal ImageSource? IconSource { get; set; }
+
+        /// <summary>The gradient background behind the icon (hover and focused).</summary>
+        internal Border? Glow { get; set; }
+
+        internal LinearGradientBrush? GlowBrush { get; set; }
+
+        internal bool Focused { get; set; }
+
+        internal bool Hovered { get; set; }
+
+        internal FrameworkElement? IconVisual { get; set; }
     }
 
     /// <summary>
@@ -262,6 +290,45 @@ public sealed partial class BarWindow
         return false;
     }
 
+    /// <summary>
+    /// The label's second line: the front window's title with the app's own name taken
+    /// out ("#vibe-coding | ArtCraft - Discord" becomes "#vibe-coding | ArtCraft").
+    /// Empty when there is no window or the title is just the name.
+    /// </summary>
+    private static string LabelTitleText(DockItem item)
+    {
+        if (item.Group is not { Windows.Count: > 0 } group)
+        {
+            return string.Empty;
+        }
+
+        string title = group.Windows[0].Title.Trim();
+        foreach (string separator in new[] { " - ", " | ", " \u2013 ", " \u2014 " })
+        {
+            string[] pieces = title.Split(new[] { separator }, StringSplitOptions.None);
+            if (pieces.Length > 1)
+            {
+                var kept = new List<string>();
+                foreach (string piece in pieces)
+                {
+                    if (!string.Equals(piece.Trim(), item.DisplayName, StringComparison.OrdinalIgnoreCase))
+                    {
+                        kept.Add(piece.Trim());
+                    }
+                }
+
+                if (kept.Count > 0 && kept.Count < pieces.Length)
+                {
+                    title = string.Join(separator, kept);
+                }
+            }
+        }
+
+        return string.Equals(title, item.DisplayName, StringComparison.OrdinalIgnoreCase)
+            ? string.Empty
+            : title;
+    }
+
     private Button CreateDockButton(DockItem item)
     {
         ShellSettings settings = _host.Settings.Current;
@@ -301,7 +368,25 @@ public sealed partial class BarWindow
         };
 
         var parts = new DockButtonParts(item, layout, indicator, selection);
-        layout.Children.Add(CreateIconVisual(item, parts));
+
+        // The hover/focused background: a lighter gradient, brighter at the top.
+        var glowBrush = new LinearGradientBrush
+        {
+            StartPoint = new Point(0.5, 0),
+            EndPoint = new Point(0.5, 1),
+        };
+        var glow = new Border
+        {
+            CornerRadius = new CornerRadius(ButtonRadius(buttonHeight, buttonWidth)),
+            Background = glowBrush,
+            IsHitTestVisible = false,
+            Visibility = Visibility.Collapsed,
+        };
+        parts.Glow = glow;
+        parts.GlowBrush = glowBrush;
+        layout.Children.Add(glow);
+        parts.IconVisual = CreateIconVisual(item, parts);
+        layout.Children.Add(parts.IconVisual);
         layout.Children.Add(indicator);
         layout.Children.Add(selection);
 
@@ -310,30 +395,70 @@ public sealed partial class BarWindow
             // Icon, then the name; the indicator and the ring span both.
             layout.Padding = new Thickness(LabelPadLeftDip, 0, LabelPadRightDip, 0);
             layout.ColumnSpacing = 8;
-            layout.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
-            layout.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
-            var label = new TextBlock
+            var iconColumn = new ColumnDefinition { Width = GridLength.Auto };
+            layout.ColumnDefinitions.Add(iconColumn);
+            var labelColumn = new ColumnDefinition { Width = GridLength.Auto };
+            layout.ColumnDefinitions.Add(labelColumn);
+            // Two lines when the option is on and the button is tall enough for them
+            // (the default bar's 42 DIP button is): the app's name over the front
+            // window's title, like Discord's. Else one line, the name, trimmed.
+            bool twoLines = settings.DockLabelsTwoLines && buttonHeight >= 40;
+            var labelName = new TextBlock
             {
                 Text = item.DisplayName,
                 FontSize = 12,
-                MaxWidth = LabelMaxWidthDip,
+                FontWeight = twoLines ? FontWeights.SemiBold : FontWeights.Normal,
+                MaxWidth = _labelCapDip,
+                MaxLines = 1,
+                TextWrapping = TextWrapping.NoWrap,
                 TextTrimming = TextTrimming.CharacterEllipsis,
+                IsHitTestVisible = false,
+            };
+            var label = new StackPanel
+            {
+                Orientation = Orientation.Vertical,
                 VerticalAlignment = VerticalAlignment.Center,
                 IsHitTestVisible = false,
             };
+            label.Children.Add(labelName);
+            parts.LabelName = labelName;
+            if (twoLines)
+            {
+                var labelTitle = new TextBlock
+                {
+                    Text = LabelTitleText(item),
+                    FontSize = 11,
+                    Opacity = 0.65,
+                    MaxWidth = _labelCapDip,
+                    MaxLines = 1,
+                    TextWrapping = TextWrapping.NoWrap,
+                    TextTrimming = TextTrimming.CharacterEllipsis,
+                    IsHitTestVisible = false,
+                };
+                labelTitle.Visibility = labelTitle.Text.Length > 0
+                    ? Visibility.Visible
+                    : Visibility.Collapsed;
+                label.Children.Add(labelTitle);
+                parts.LabelTitle = labelTitle;
+            }
+
             Grid.SetColumn(label, 1);
             Grid.SetColumnSpan(indicator, 2);
             Grid.SetColumnSpan(selection, 2);
+            Grid.SetColumnSpan(glow, 2);
             selection.Margin = new Thickness(-LabelPadLeftDip, 0, -LabelPadRightDip, 0);
+            glow.Margin = new Thickness(-LabelPadLeftDip, 0, -LabelPadRightDip, 0);
             layout.Children.Add(label);
             parts.Label = label;
+            parts.LabelColumn = labelColumn;
+            parts.IconColumn = iconColumn;
         }
 
         // Pressed, only the icon shrinks (not its name, indicator or ring).
         Button button = MakeBarButton(
             layout,
             item.DisplayName,
-            () => parts.Layout.Children.Count > 0 ? parts.Layout.Children[0] : null);
+            () => parts.IconVisual);
         button.Height = buttonHeight;
         if (labels)
         {
@@ -348,6 +473,9 @@ public sealed partial class BarWindow
         // Window previews. The button handles some pointer events itself, so listen to all.
         button.AddHandler(UIElement.PointerEnteredEvent, new PointerEventHandler(OnDockButtonPointerEntered), true);
         button.AddHandler(UIElement.PointerExitedEvent, new PointerEventHandler(OnDockButtonPointerExited), true);
+        // The gradient is the hover background; the template's own stays out of it.
+        button.Resources["ButtonBackgroundPointerOver"] = new SolidColorBrush(Colors.Transparent);
+        button.Resources["ButtonBackgroundPressed"] = new SolidColorBrush(Colors.Transparent);
         AttachDrag(button, DragKind.App);
 
         ApplyDockState(button, parts);
@@ -392,19 +520,116 @@ public sealed partial class BarWindow
     private void UpdateDockButton(Button button, DockButtonParts parts, DockItem item)
     {
         parts.Item = item;
-        if (parts.Label is TextBlock label && label.Text != item.DisplayName)
+        if (parts.LabelName is TextBlock labelName && labelName.Text != item.DisplayName)
         {
-            label.Text = item.DisplayName;
+            labelName.Text = item.DisplayName;
         }
 
-        // A better icon may have arrived (a store-app logo, or one that was missing earlier).
-        ImageSource? icon = _host.Icons.GetIcon(item, IconPixelSize());
-        if (!ReferenceEquals(icon, parts.IconSource) && parts.Layout.Children.Count > 0)
+        if (parts.LabelTitle is TextBlock labelTitle)
         {
-            parts.Layout.Children[0] = CreateIconVisual(item, parts);
+            string title = LabelTitleText(item);
+            if (labelTitle.Text != title)
+            {
+                labelTitle.Text = title;
+            }
+
+            labelTitle.Visibility = title.Length > 0 ? Visibility.Visible : Visibility.Collapsed;
+        }
+
+        // A better icon may have arrived (a store-app logo, or one that was missing
+        // earlier). Replace the icon itself, not child 0: the glow sits there now.
+        ImageSource? icon = _host.Icons.GetIcon(item, IconPixelSize());
+        if (!ReferenceEquals(icon, parts.IconSource) && parts.IconVisual is FrameworkElement oldIcon)
+        {
+            int at = parts.Layout.Children.IndexOf(oldIcon);
+            if (at >= 0)
+            {
+                parts.IconVisual = CreateIconVisual(item, parts);
+                parts.Layout.Children[at] = parts.IconVisual;
+            }
         }
 
         ApplyDockState(button, parts);
+    }
+
+    /// <summary>
+    /// Keeps the bar on screen when labels make it wider than the display: labels
+    /// narrow first (down to a floor), then only the focused app keeps its label,
+    /// then labels go entirely. Runs inside placement, measuring between steps;
+    /// resets first so the bar can grow back when apps close.
+    /// </summary>
+    private void FitLabels(double availableDip)
+    {
+        if (!_host.Settings.Current.DockLabels)
+        {
+            return;
+        }
+
+        _fittingLabels = true;
+        try
+        {
+            _labelCapDip = LabelMaxWidthDip;
+            _overflowFocusedOnly = false;
+            _overflowIconOnly = false;
+            RefreshDockStates();
+
+            double Measure()
+            {
+                BarHost.Measure(new Windows.Foundation.Size(double.PositiveInfinity, BarHeightDip()));
+                return BarHost.DesiredSize.Width;
+            }
+
+            double desired = Measure();
+            for (int pass = 0; pass < 4 && desired > availableDip && _labelCapDip > LabelMinWidthDip; pass++)
+            {
+                int labeled = 0;
+                foreach (Button button in DockButtons())
+                {
+                    if (button.Tag is DockButtonParts { Label: FrameworkElement { Visibility: Visibility.Visible } })
+                    {
+                        labeled++;
+                    }
+                }
+
+                if (labeled == 0)
+                {
+                    break;
+                }
+
+                _labelCapDip = Math.Max(LabelMinWidthDip, _labelCapDip - ((desired - availableDip) / labeled) - 1);
+                RefreshDockStates();
+                desired = Measure();
+            }
+
+            if (desired > availableDip && !_host.Settings.Current.DockLabelsFocusedOnly)
+            {
+                _overflowFocusedOnly = true;
+                RefreshDockStates();
+                desired = Measure();
+            }
+
+            if (desired > availableDip)
+            {
+                _overflowIconOnly = true;
+                RefreshDockStates();
+            }
+        }
+        finally
+        {
+            _fittingLabels = false;
+        }
+    }
+
+    /// <summary>Re-applies every dock button's state (focus, label, held background).</summary>
+    private void RefreshDockStates()
+    {
+        foreach (Button button in DockButtons())
+        {
+            if (button.Tag is DockButtonParts parts)
+            {
+                ApplyDockState(button, parts);
+            }
+        }
     }
 
     private void ApplyDockState(Button button, DockButtonParts parts)
@@ -415,27 +640,83 @@ public sealed partial class BarWindow
         // What the indicator was, for the stretch below. A button just made has no width yet.
         double oldWidth = parts.Indicator.Visibility == Visibility.Visible ? parts.Indicator.Width : 0;
 
-        if (group is null)
+        // The focused app shows no indicator: its gradient background says it instead.
+        // Running apps keep the small translucent mark.
+        if (group is null || group.IsFocused)
         {
             parts.Indicator.Visibility = Visibility.Collapsed;
         }
         else
         {
             parts.Indicator.Visibility = Visibility.Visible;
-            if (group.IsFocused)
+            parts.Indicator.Width = RunningIndicatorWidthDip;
+            parts.Indicator.Background = new SolidColorBrush(IsDarkTheme()
+                ? ColorHelper.FromArgb(115, 255, 255, 255)
+                : ColorHelper.FromArgb(115, 0, 0, 0));
+            StretchIndicator(parts.Indicator, oldWidth);
+        }
+
+        // The focused app keeps a hover-like background; the others stay bare. With
+        // "labels only on the focused app", only its name shows (and the button shrinks
+        // back to icon width: no label padding while the name is hidden).
+        bool focused = group?.IsFocused == true;
+        parts.Focused = focused;
+        // A state sync must not clear the hover background mid-hover.
+        SetGlow(parts, parts.Hovered ? (byte)0x40 : focused ? (byte)0x2E : (byte)0);
+        if (parts.Label is FrameworkElement label)
+        {
+            bool showLabel = (!_host.Settings.Current.DockLabelsFocusedOnly || focused)
+                && !_overflowIconOnly
+                && (!_overflowFocusedOnly || focused);
+            if (parts.LabelName is TextBlock labelName)
             {
-                parts.Indicator.Width = FocusedIndicatorWidthDip;
-                parts.Indicator.Background = new SolidColorBrush(ReadAccentColor());
-            }
-            else
-            {
-                parts.Indicator.Width = RunningIndicatorWidthDip;
-                parts.Indicator.Background = new SolidColorBrush(IsDarkTheme()
-                    ? ColorHelper.FromArgb(115, 255, 255, 255)
-                    : ColorHelper.FromArgb(115, 0, 0, 0));
+                labelName.MaxWidth = _labelCapDip;
             }
 
-            StretchIndicator(parts.Indicator, oldWidth);
+            if (parts.LabelTitle is TextBlock labelTitle)
+            {
+                labelTitle.MaxWidth = _labelCapDip;
+            }
+            bool labelFlipped = (label.Visibility == Visibility.Visible) != showLabel;
+            label.Visibility = showLabel ? Visibility.Visible : Visibility.Collapsed;
+            parts.Layout.Padding = showLabel
+                ? new Thickness(LabelPadLeftDip, 0, LabelPadRightDip, 0)
+                : new Thickness(0);
+            parts.Layout.ColumnSpacing = showLabel ? 8 : 0;
+            // A collapsed label in an Auto column still held its width in the bar's
+            // measure, so the segment stayed wide. Pin the column and the widths.
+            if (parts.LabelColumn is ColumnDefinition labelColumn)
+            {
+                labelColumn.Width = showLabel ? GridLength.Auto : new GridLength(0);
+            }
+
+            // Hidden label: the icon column takes the whole button so the icon stays
+            // centred instead of hugging the left of its slot.
+            if (parts.IconColumn is ColumnDefinition iconColumn)
+            {
+                iconColumn.Width = showLabel
+                    ? GridLength.Auto
+                    : new GridLength(_host.Settings.Current.IconSize + 20);
+            }
+
+            double iconButtonWidth = _host.Settings.Current.IconSize + 20;
+            parts.Layout.Width = showLabel ? double.NaN : iconButtonWidth;
+            button.Width = showLabel ? double.NaN : iconButtonWidth;
+            parts.Selection.Margin = showLabel
+                ? new Thickness(-LabelPadLeftDip, 0, -LabelPadRightDip, 0)
+                : new Thickness(0);
+            if (parts.Glow is Border glow)
+            {
+                glow.Margin = showLabel
+                    ? new Thickness(-LabelPadLeftDip, 0, -LabelPadRightDip, 0)
+                    : new Thickness(0);
+            }
+            if (labelFlipped && !_fittingLabels)
+            {
+                // The bar's width is measured, not automatic: place it again so the
+                // segment grows/shrinks with the label instead of keeping the old width.
+                QueuePlacement(forceReservation: false);
+            }
         }
 
         bool selected = IsSelected(item);
@@ -554,16 +835,60 @@ public sealed partial class BarWindow
     /// Right-click menu: pin or unpin (one pin list serves the bar and the Start menu), close.
     /// Built when it opens, from the button's current item.
     /// </summary>
+    /// <summary>
+    /// The button background gradient at a strength; alpha 0 hides it. Lighter at
+    /// the top, fading down, white on dark and black on light.
+    /// </summary>
+    private void SetGlow(DockButtonParts parts, byte alpha)
+    {
+        if (parts.Glow is not Border glow || parts.GlowBrush is not LinearGradientBrush brush)
+        {
+            return;
+        }
+
+        if (alpha == 0)
+        {
+            glow.Visibility = Visibility.Collapsed;
+            return;
+        }
+
+        bool dark = IsDarkTheme();
+        byte r = dark ? (byte)255 : (byte)0;
+        brush.GradientStops.Clear();
+        brush.GradientStops.Add(new GradientStop
+        {
+            Offset = 0,
+            Color = ColorHelper.FromArgb(alpha, r, r, r),
+        });
+        brush.GradientStops.Add(new GradientStop
+        {
+            Offset = 1,
+            Color = ColorHelper.FromArgb((byte)(alpha / 3), r, r, r),
+        });
+        glow.Visibility = Visibility.Visible;
+    }
+
     private void OnDockButtonPointerEntered(object sender, PointerRoutedEventArgs e)
     {
-        if (sender is Button { Tag: DockButtonParts parts } button && !IsAutoHidden && !IsDragging && button.XamlRoot is not null)
+        if (sender is Button { Tag: DockButtonParts parts } button)
         {
-            _host.HoverDockItem(this, parts.Item, ScreenRectOf(button));
+            parts.Hovered = true;
+            SetGlow(parts, 0x40);
+            if (!IsAutoHidden && !IsDragging && button.XamlRoot is not null)            {
+                _host.HoverDockItem(this, parts.Item, ScreenRectOf(button));
+            }
         }
     }
 
     private void OnDockButtonPointerExited(object sender, PointerRoutedEventArgs e)
     {
+        if (sender is Button { Tag: DockButtonParts parts })
+        {
+            parts.Hovered = false;
+            // Back to the focused app's background, or nothing.
+            SetGlow(parts, parts.Focused ? (byte)0x2E : (byte)0);
+        }
+
         _host.EndDockHover();
     }
 

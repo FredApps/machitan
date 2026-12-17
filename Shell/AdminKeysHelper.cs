@@ -8,8 +8,8 @@ using Machitan.Interop;
 namespace Machitan.Shell;
 
 /// <summary>
-/// The admin-keys helper: Machitan.exe --adminkeys, started as administrator by its scheduled
-/// task (see <see cref="AdminKeys"/>). No window to see, no UI framework: a message-only window,
+/// The admin-keys helper: Machitan.exe --adminkeys, started as administrator with runas
+/// (see <see cref="AdminKeys"/>). No window to see, no UI framework: a message-only window,
 /// Machitan's keyboard hook (the same logic as the shell's), and a message loop. The hook acts
 /// only while an app with more rights than the shell is in front; then a lone Win and the
 /// shortcuts the shell catches are held back from Windows and posted to the shell. Before

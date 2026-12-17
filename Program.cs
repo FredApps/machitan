@@ -14,7 +14,10 @@ namespace Machitan;
 ///
 /// Order:
 ///   1. "--guardian &lt;pid&gt;": this process is the guardian. It never starts any UI.
-///      "--adminkeys": the admin-keys helper (see AdminKeys). It never starts any UI either.
+///      "--adminkeys": the admin-keys helper (see AdminKeys), started elevated with runas.
+///      It never starts any UI either.
+///      "--desktop-shell &lt;disable|restore&gt;": the one-shot elevated registry step
+///      (see ExplorerShell.RunElevated). No UI; it leaves at once.
 ///      "--setup-adminkeys": the installer's step that turns the admin keys on (see
 ///      AdminKeys.SetUpForInstaller). No UI; it leaves at once.
 ///      "--energy-saver-spike [toggle]": run the opt-in native probe without starting the shell.
@@ -39,7 +42,7 @@ internal static class EntryPoint
 
             if (args.Length > 0 && string.Equals(args[0], AdminKeys.Argument, StringComparison.OrdinalIgnoreCase))
             {
-                // Started as administrator by its scheduled task; no UI at all.
+                // Started as administrator with runas; no UI at all.
                 return AdminKeysHelper.Run();
             }
 
@@ -69,8 +72,8 @@ internal static class EntryPoint
 
             if (args.Length > 0 && string.Equals(args[0], Machitan.Shell.ExplorerShell.ElevatedArgument, StringComparison.OrdinalIgnoreCase))
             {
-                // Started as administrator by the DesktopShell task; no UI at all.
-                return Machitan.Shell.ExplorerShell.RunElevated();
+                // Started as administrator with runas, one-shot; no UI at all.
+                return Machitan.Shell.ExplorerShell.RunElevated(args);
             }
 
             if (HasArgument(args, ExitSignal.Argument))

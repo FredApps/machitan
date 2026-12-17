@@ -133,16 +133,19 @@ Name: "{autoprograms}\{#AppName}"; Filename: "{app}\Machitan.exe"; WorkingDir: "
 Name: "{autodesktop}\{#AppName}"; Filename: "{app}\Machitan.exe"; WorkingDir: "{app}"; Tasks: desktopicon
 
 [Run]
-; The admin keys' task for this copy (see Shell/AdminKeys.cs, SetUpForInstaller). As administrator,
-; which Setup is: no prompt. Only the small helper ever runs as administrator, never the shell.
+; The admin keys' task for this copy (see Shell/AdminKeys.cs, SetUpForInstaller). Setup
+; already runs as administrator, so Windows does not ask again for it. The task names
+; this installed copy in Program Files, where a normal user cannot replace the exe.
+; Only the small helper ever runs as administrator, never the shell.
 Filename: "{app}\Machitan.exe"; Parameters: "--setup-adminkeys"; WorkingDir: "{app}"; StatusMsg: "Setting up Machitan's shortcuts in apps running as administrator..."; Flags: runhidden waituntilterminated; Tasks: adminkeys
 ; As the user who started Setup, never as administrator: the shell must run with normal rights.
 Filename: "{app}\Machitan.exe"; WorkingDir: "{app}"; Description: "{cm:LaunchProgram,{#AppName}}"; Flags: nowait postinstall skipifsilent runasoriginaluser
 
 [UninstallRun]
-; The task Settings > Shortcuts (or Setup's ticked box) makes for "Shortcuts in apps running as administrator".
-; Nothing happens if it was never made.
+; The AdminKeys task Setup made, and the legacy DesktopShell task an earlier build may
+; have left. Nothing happens if either was never made.
 Filename: "{sys}\schtasks.exe"; Parameters: "/delete /tn ""Machitan\AdminKeys"" /f"; Flags: runhidden waituntilterminated; RunOnceId: "RemoveAdminKeysTask"
+Filename: "{sys}\schtasks.exe"; Parameters: "/delete /tn ""Machitan\DesktopShell"" /f"; Flags: runhidden waituntilterminated; RunOnceId: "RemoveDesktopShellTask"
 
 [Code]
 const

@@ -14,6 +14,14 @@ internal sealed class DesktopToggle
 {
     private const long SettleMs = 1200;
 
+    /// <summary>How long task refreshes pause after a toggle: with many windows the resulting
+    /// event flood otherwise re-reads every window's title several times during the toggle's
+    /// own animation, on the UI thread. One refresh when the hold ends reads the settled state.</summary>
+    private const long ToggleSuspendMs = 350;
+
+    /// <summary>The task list, told to pause its refreshes while a toggle lands (set by ShellHost).</summary>
+    internal TaskService? Tasks { get; set; }
+
     private readonly List<nint> _minimized = new();
     private nint _previousForeground;
     private long _toggledAt;
@@ -90,6 +98,7 @@ internal sealed class DesktopToggle
         }
 
         _toggledAt = Environment.TickCount64;
+        Tasks?.SuspendRefresh(ToggleSuspendMs);
         SetShown(true);
     }
 
@@ -113,6 +122,7 @@ internal sealed class DesktopToggle
 
         _minimized.Clear();
         _toggledAt = Environment.TickCount64;
+        Tasks?.SuspendRefresh(ToggleSuspendMs);
         SetShown(false);
     }
 

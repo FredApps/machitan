@@ -45,6 +45,71 @@ internal static unsafe partial class EnergySaverSpike
 
     internal static SwitchState ReadState() => Sample(null, false, false);
 
+    private static Action<bool>? _watcher;
+    private static nint _watchRegistration;
+    private static bool? _watchedOn;
+
+    /// <summary>
+    /// Watches Energy saver for as long as Machitan runs: the callback gets the state now
+    /// and on every change (on a Windows thread; marshal before touching UI). Registration
+    /// also reports the current state at once. Only the first call registers.
+    /// </summary>
+    internal static void StartWatching(Action<bool> onChanged)
+    {
+        lock (Gate)
+        {
+            if (_watcher is not null)
+            {
+                return;
+            }
+
+            if (!OperatingSystem.IsWindowsVersionAtLeast(10, 0, 26100))
+            {
+                return;
+            }
+
+            _watcher = onChanged;
+            Guid setting = EnergySaverStatusGuid;
+            var recipient = new NotificationRecipient { Callback = &OnWatchedStatus, Context = 0 };
+            uint error;
+            fixed (IntPtr* registrationPtr = &_watchRegistration)
+            {
+                error = PowerSettingRegisterNotification(&setting, DeviceNotifyCallback, &recipient, registrationPtr);
+            }
+            if (error != 0)
+            {
+                _watcher = null;
+                Log.Warn($"Energy saver: watching failed (Win32 {error}); acrylic will not follow it.");
+            }
+        }
+    }
+
+    [UnmanagedCallersOnly(CallConvs = new[] { typeof(CallConvStdcall) })]
+    private static uint OnWatchedStatus(nint context, uint type, EnergySaverBroadcast* setting)
+    {
+        if (setting == null || setting->Setting != EnergySaverStatusGuid
+            || setting->DataLength != sizeof(uint) || setting->Data > (uint)EnergySaverState.HighSavings)
+        {
+            return 87; // ERROR_INVALID_PARAMETER
+        }
+
+        bool on = setting->Data != (uint)EnergySaverState.Off;
+        Action<bool>? watcher;
+        lock (Gate)
+        {
+            if (_watchedOn == on)
+            {
+                return 0;
+            }
+
+            _watchedOn = on;
+            watcher = _watcher;
+        }
+
+        watcher?.Invoke(on);
+        return 0;
+    }
+
     internal static bool Set(bool on) => Sample(on, false, true) == (on ? SwitchState.On : SwitchState.Off);
 
     private static SwitchState Sample(bool? requested, bool toggle, bool diagnostic)

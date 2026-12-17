@@ -28,8 +28,8 @@ namespace Machitan.Bar;
 /// The bubbles' order and which apps sit in which bubble are in bar-layout.json
 /// (BarLayoutStore); where search sits (with Start, or before or after the apps) is a
 /// setting. Dragging on the bar sets them (BarWindow.Drag.cs).
-/// Show Desktop is always at the bar's far right end. In that pill, an empty space as wide as
-/// the strip sits at the other end, so the pill stays symmetrical. A bubble with no apps is not
+/// Show Desktop is always at the bar's far right end, overlaid on the last segment, so it
+/// never makes a segment wider. A bubble with no apps is not
 /// shown (the apps bubble stays while search sits in it); with no app on the bar at all,
 /// Show Desktop goes too.
 /// Compact: not built yet (optional per the plan); shown as Segmented.
@@ -43,7 +43,8 @@ namespace Machitan.Bar;
 /// </summary>
 public sealed partial class BarWindow
 {
-    private const double SegmentGapDip = 8;
+    /// <summary>The gap between segments (Settings > Taskbar > Segment gap).</summary>
+    private double SegmentGapDip => _host.Settings.Current.SegmentGap;
 
     /// <summary>Two rows in one bar (Settings > Taskbar): the space between the pinned row and the open row.</summary>
     private const double SplitRowGapDip = 2;
@@ -95,7 +96,6 @@ public sealed partial class BarWindow
     private long _trayLastAt;
     private Button? _startButton;
     private bool _searchInApps;
-    private FrameworkElement? _desktopSpacer;
     private Button? _desktopButton;
     private Border? _desktopLine;
     private bool _barHovered;
@@ -153,6 +153,7 @@ public sealed partial class BarWindow
             // Everything is rebuilt below: a drag or a search in progress ends with it.
             CancelDrag();
             StopDesktopPeek();
+            StopIndicators();
             EndTyping(restoreFocus: false);
             _searchBox = null;
 
@@ -184,7 +185,6 @@ public sealed partial class BarWindow
             FrameworkElement start = BuildStartCluster(withSearch: !_searchInApps);
             _startGroup = start;
             _startSegment = null;
-            _desktopSpacer = null;
 
             // Which bubbles show, from the left, and their apps. Two stacked bars: the upper bar's
             // bubbles too; an app bubble may sit in either bar or both.
@@ -212,6 +212,11 @@ public sealed partial class BarWindow
 
             FrameworkElement desktopStrip = BuildDesktopStrip();
 
+            // A corner indicator that is off moves onto the bar, after the tray: the status
+            // ring's wifi + volume + battery, then the info line's clock and weather.
+            FrameworkElement? ringIndicator = settings.ShowDuoRing ? null : BuildRingIndicator();
+            FrameworkElement? clockIndicator = settings.InfoLineEnabled ? null : BuildClockIndicator();
+
             TaskbarMode mode = settings.TaskbarMode;
             if (mode == TaskbarMode.Compact)
             {
@@ -230,9 +235,9 @@ public sealed partial class BarWindow
             {
                 case TaskbarMode.Joined:
                 {
-                    // One pill: the bubbles in order, a divider between each two.
-                    _desktopSpacer = MakeDesktopSpacer();
-                    StackPanel row = Row(ItemSpacingDip, _desktopSpacer);
+                    // One pill: the bubbles in order, a divider between each two, then the
+                    // indicators whose corner widget is off.
+                    StackPanel row = Row(ItemSpacingDip);
                     bool first = true;
                     foreach (string id in _builtIds)
                     {
@@ -245,8 +250,21 @@ public sealed partial class BarWindow
                         first = false;
                     }
 
-                    row.Children.Add(desktopStrip);
-                    main = MakeSegment(row, pillRadius, stretch: false);
+                    if (ringIndicator is not null)
+                    {
+                        row.Children.Add(MakeDivider());
+                        row.Children.Add(ringIndicator);
+                    }
+
+                    if (clockIndicator is not null)
+                    {
+                        row.Children.Add(MakeDivider());
+                        row.Children.Add(clockIndicator);
+                    }
+
+                    Grid joined = MakeSegment(row, pillRadius, stretch: false);
+                    OverlayDesktopStrip(joined, desktopStrip);
+                    main = joined;
                     break;
                 }
 
@@ -278,14 +296,23 @@ public sealed partial class BarWindow
 
                     apps.HorizontalAlignment = AlignmentOf(settings.DockAlignment);
 
-                    // The tray sits at the right end, before Show Desktop.
+                    // The tray sits at the right end, then the indicators whose corner
+                    // widget is off; Show Desktop overlays the bar's far right.
                     StackPanel end = Row(ItemSpacingDip);
                     if (_trayRow is not null)
                     {
                         end.Children.Add(_trayRow);
                     }
 
-                    end.Children.Add(desktopStrip);
+                    if (ringIndicator is not null)
+                    {
+                        end.Children.Add(ringIndicator);
+                    }
+
+                    if (clockIndicator is not null)
+                    {
+                        end.Children.Add(clockIndicator);
+                    }
                     Grid.SetColumn(start, startLeft ? 0 : 1);
                     Grid.SetColumn(apps, startLeft ? 1 : 0);
                     Grid.SetColumn(end, 2);
@@ -297,25 +324,25 @@ public sealed partial class BarWindow
                     grid.Children.Add(apps);
                     grid.Children.Add(end);
 
-                    main = MakeSegment(grid, pillRadius, stretch: true);
+                    Grid classic = MakeSegment(grid, pillRadius, stretch: true);
+                    OverlayDesktopStrip(classic, desktopStrip);
+                    main = classic;
                     break;
                 }
 
                 default:
                 {
-                    // A pill per bubble. Show Desktop goes in the right-hand pill, with its balancing space.
+                    // A pill per bubble, then a pill per indicator whose corner widget is
+                    // off. Show Desktop overlays the right-hand pill.
                     StackPanel segments = Row(SegmentGapDip);
                     segments.HorizontalAlignment = split == TaskbarSplit.Stacked ? AlignmentOf(settings.DockAlignment) : HorizontalAlignment.Left;
-                    _desktopSpacer = MakeDesktopSpacer();
+                    Grid? lastPill = null;
                     for (int i = 0; i < _builtIds.Count; i++)
                     {
                         string id = _builtIds[i];
-                        bool last = i == _builtIds.Count - 1;
                         UIElement content = PartOf(id, start);
-                        Grid pill = MakeSegment(
-                            last ? Row(ItemSpacingDip, _desktopSpacer, content, desktopStrip) : content,
-                            pillRadius,
-                            stretch: false);
+                        Grid pill = MakeSegment(content, pillRadius, stretch: false);
+                        lastPill = pill;
                         pill.Tag = id;
                         if (id == BarLayoutStore.StartId)
                         {
@@ -335,6 +362,23 @@ public sealed partial class BarWindow
                         }
 
                         segments.Children.Add(pill);
+                    }
+
+                    if (ringIndicator is not null)
+                    {
+                        lastPill = MakeSegment(ringIndicator, pillRadius, stretch: false);
+                        segments.Children.Add(lastPill);
+                    }
+
+                    if (clockIndicator is not null)
+                    {
+                        lastPill = MakeSegment(clockIndicator, pillRadius, stretch: false);
+                        segments.Children.Add(lastPill);
+                    }
+
+                    if (lastPill is not null)
+                    {
+                        OverlayDesktopStrip(lastPill, desktopStrip);
                     }
 
                     main = segments;
@@ -462,12 +506,16 @@ public sealed partial class BarWindow
             VerticalAlignment = VerticalAlignment.Center,
             HorizontalAlignment = stretch ? HorizontalAlignment.Stretch : HorizontalAlignment.Left,
             Background = new SolidColorBrush(Colors.Transparent),
+            // Snap to physical pixels so left/right padding measure the same.
+            UseLayoutRounding = true,
         };
 
         segment.Children.Add(CreateSegmentFill(radiusDip));
         segment.Children.Add(new Border
         {
-            Padding = new Thickness(SegmentPaddingDip, 0, SegmentPaddingDip, 0),
+            // Padding equals the segment gap, so the space inside a pill's edge
+            // matches the space between pills and above/below the buttons.
+            Padding = new Thickness(SegmentGapDip, 0, SegmentGapDip, 0),
             Child = content,
         });
 
@@ -541,8 +589,8 @@ public sealed partial class BarWindow
         pictures?.Attach(start);
         _startPictures = pictures;
 
-        // Pressed while Start is open (also when the bar is rebuilt with Start open).
-        pictures?.SetHeld(_host.StartMenu?.IsOpen == true);
+        // Pressed while Start is open (also when the bar is rebuilt with Start open); the
+        // background is applied below, once _startButton is set.
         start.Click += (_, _) =>
         {
             if (_host.Custom.IsOn)
@@ -564,6 +612,7 @@ public sealed partial class BarWindow
         };
         AttachDrag(start, DragKind.StartGroup);
         _startButton = start;
+        ApplyStartHeld(_host.StartMenu?.IsOpen == true);
         row.Children.Add(start);
 
         if (withSearch && BuildSearch() is FrameworkElement search)
@@ -728,14 +777,15 @@ public sealed partial class BarWindow
 
     // ---------------------------------------------------------------- Show Desktop strip
 
-    /// <summary>The empty space at a pill's left end that balances the Show Desktop strip at its right end.</summary>
-    private static Border MakeDesktopSpacer()
+    /// <summary>
+    /// Show Desktop over the segment's right edge: it takes no room in the layout, so the
+    /// segment is exactly as wide as it would be without the strip.
+    /// </summary>
+    private static void OverlayDesktopStrip(Grid segment, FrameworkElement strip)
     {
-        return new Border
-        {
-            Width = DesktopHitWidthDip,
-            IsHitTestVisible = false,
-        };
+        strip.HorizontalAlignment = HorizontalAlignment.Right;
+        strip.VerticalAlignment = VerticalAlignment.Center;
+        segment.Children.Add(strip);
     }
 
     // ---------------------------------------------------------------- app bubbles
@@ -1340,7 +1390,6 @@ public sealed partial class BarWindow
             any |= has || hasPinned;
         }
 
-        SetShown(_desktopSpacer, any);
         SetShown(_desktopButton, any);
     }
 
@@ -1526,16 +1575,53 @@ public sealed partial class BarWindow
         _desktopPeeking = LivePeek.Start(desktopWindow, _hwnd, desktop: true, "the desktop");
     }
 
-    /// <summary>Start opened or closed: the Start button's own pressed picture stays while it is open.</summary>
+    /// <summary>
+    /// A held background on a bar button (Start while its menu is open, the focused app):
+    /// the hover background stays on, a little stronger on hover and press. Off clears it
+    /// back to the plain bare button.
+    /// </summary>
+    private void SetHeldBackground(Button button, bool held)
+    {
+        if (!held)
+        {
+            button.Background = new SolidColorBrush(Colors.Transparent);
+            button.Resources.Remove("ButtonBackgroundPointerOver");
+            button.Resources.Remove("ButtonBackgroundPressed");
+            return;
+        }
+
+        bool dark = IsDarkTheme();
+        button.Background = new SolidColorBrush(dark
+            ? ColorHelper.FromArgb(0x26, 255, 255, 255)
+            : ColorHelper.FromArgb(0x1A, 0, 0, 0));
+        button.Resources["ButtonBackgroundPointerOver"] = new SolidColorBrush(dark
+            ? ColorHelper.FromArgb(0x33, 255, 255, 255)
+            : ColorHelper.FromArgb(0x26, 0, 0, 0));
+        button.Resources["ButtonBackgroundPressed"] = new SolidColorBrush(dark
+            ? ColorHelper.FromArgb(0x40, 255, 255, 255)
+            : ColorHelper.FromArgb(0x33, 0, 0, 0));
+    }
+
+    /// <summary>Start held while its menu is open: pressed picture and background together.</summary>
+    private void ApplyStartHeld(bool open)
+    {
+        _startPictures?.SetHeld(open);
+        if (_startButton is not null)
+        {
+            SetHeldBackground(_startButton, open);
+        }
+    }
+
+    /// <summary>Start opened or closed: the Start button stays pressed while it is open.</summary>
     private void OnStartMenuOpenChanged(bool open)
     {
         if (DispatcherQueue.HasThreadAccess)
         {
-            _startPictures?.SetHeld(open);
+            ApplyStartHeld(open);
         }
         else
         {
-            DispatcherQueue.TryEnqueue(() => _startPictures?.SetHeld(_host.StartMenu?.IsOpen == true));
+            DispatcherQueue.TryEnqueue(() => ApplyStartHeld(_host.StartMenu?.IsOpen == true));
         }
     }
 

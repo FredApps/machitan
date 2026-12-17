@@ -7,6 +7,7 @@ using Machitan.Config;
 using Machitan.Core;
 using Machitan.Interop;
 using Machitan.Shell;
+using Machitan.Start;
 using Machitan.Visuals;
 using Microsoft.UI.Dispatching;
 using Microsoft.UI.Text;
@@ -59,6 +60,29 @@ public sealed partial class SettingsWindow : Window
         SetTitleBar(AppTitleBar);
         AppIcon.Apply(AppWindow);
 
+        // "Machitan" over "version 0.9.4" above the search box opens About;
+        // language-neutral, set once.
+        Version? version = typeof(SettingsWindow).Assembly.GetName().Version;
+        var header = new StackPanel { Orientation = Orientation.Vertical };
+        header.Children.Add(new TextBlock
+        {
+            Text = "Machitan",
+            FontSize = 20,
+            FontWeight = FontWeights.SemiBold,
+        });
+        if (version is not null)
+        {
+            header.Children.Add(new TextBlock
+            {
+                Text = "version " + version.ToString(3),
+                FontSize = 12,
+                Opacity = 0.65,
+            });
+        }
+
+        AboutButton.Content = header;
+        AutomationProperties.SetName(AboutButton, Strings.SetPageAbout);
+
         _sliderTimer = DispatcherQueue.CreateTimer();
         _sliderTimer.Interval = TimeSpan.FromMilliseconds(250);
         _sliderTimer.IsRepeating = false;
@@ -92,6 +116,7 @@ public sealed partial class SettingsWindow : Window
 
         Title = Strings.SetWindowTitle;
         AppTitleText.Text = Strings.SetWindowTitle;
+        AutomationProperties.SetName(AboutButton, Strings.SetPageAbout);
         BuildNavItems();
         Nav.AutoSuggestBox = BuildSearchBox();
 
@@ -179,7 +204,7 @@ public sealed partial class SettingsWindow : Window
     /// Opens a page from outside the sidebar (Start's or the bar's search, this window's search
     /// box): selects it in the sidebar and shows it from the top. An unknown key is logged and left.
     /// </summary>
-    internal void GoToPage(string key)
+    internal void GoToPage(string key, string? anchorLabel = null)
     {
         if (SettingsPages.Named(key) is null)
         {
@@ -210,12 +235,90 @@ public sealed partial class SettingsWindow : Window
             ShowPage(key);
         }
 
-        Scroller.ChangeView(null, 0, null, true);
+        if (anchorLabel is null || !ScrollToRow(anchorLabel))
+        {
+            Scroller.ChangeView(null, 0, null, true);
+        }
+    }
+
+    private void OnAboutClicked(object sender, RoutedEventArgs e)
+    {
+        GoToPage(SettingsPages.About);
+    }
+
+    private Grid? _highlightedRow;
+    private Brush? _highlightedBefore;
+    private DispatcherQueueTimer? _highlightTimer;
+
+    /// <summary>Scrolls to the row with this label (search's anchor) and flashes it briefly.</summary>
+    private bool ScrollToRow(string label)
+    {
+        Sections.UpdateLayout();
+        Grid? row = FindRow(Sections, label);
+        if (row is null)
+        {
+            Log.Warn("Settings: no row \"" + label + "\" on the " + _page + " page to scroll to.");
+            return false;
+        }
+
+        double y = row.TransformToVisual(Sections).TransformPoint(new Windows.Foundation.Point(0, 0)).Y;
+        Scroller.ChangeView(null, Math.Max(0, y - 16), null, false);
+
+        ClearHighlight();
+        _highlightedRow = row;
+        _highlightedBefore = row.Background;
+        Windows.UI.Color accent = _host.Accent.Current;
+        row.Background = new SolidColorBrush(ColorHelper.FromArgb(70, accent.R, accent.G, accent.B));
+        _highlightTimer ??= DispatcherQueue.CreateTimer();
+        _highlightTimer.Interval = TimeSpan.FromMilliseconds(900);
+        _highlightTimer.IsRepeating = false;
+        _highlightTimer.Tick -= OnHighlightTick;
+        _highlightTimer.Tick += OnHighlightTick;
+        _highlightTimer.Stop();
+        _highlightTimer.Start();
+        return true;
+    }
+
+    private void OnHighlightTick(DispatcherQueueTimer sender, object args)
+    {
+        ClearHighlight();
+    }
+
+    private void ClearHighlight()
+    {
+        if (_highlightedRow is not null)
+        {
+            _highlightedRow.Background = _highlightedBefore;
+            _highlightedRow = null;
+            _highlightedBefore = null;
+        }
+    }
+
+    private static Grid? FindRow(DependencyObject parent, string label)
+    {
+        int count = Microsoft.UI.Xaml.Media.VisualTreeHelper.GetChildrenCount(parent);
+        for (int i = 0; i < count; i++)
+        {
+            DependencyObject child = Microsoft.UI.Xaml.Media.VisualTreeHelper.GetChild(parent, i);
+            if (child is Grid grid && grid.Tag as string == label)
+            {
+                return grid;
+            }
+
+            if (FindRow(child, label) is Grid found)
+            {
+                return found;
+            }
+        }
+
+        return null;
     }
 
     /// <summary>
-    /// The sidebar's search box: it lists the pages whose names fit what is typed (best fit
-    /// first, as Start's search ranks); choosing one, or Enter for the first, opens it.
+    /// The sidebar's search box: pages, individual Machitan settings, and Windows Settings
+    /// pages whose names fit what is typed, ranked together (pages first on a tie, as Start's
+    /// search ranks). Choosing one, or Enter for the first, opens it; a setting opens its page
+    /// scrolled to its row.
     /// </summary>
     private AutoSuggestBox BuildSearchBox()
     {
@@ -241,7 +344,7 @@ public sealed partial class SettingsWindow : Window
             }
 
             // Nothing that fits says so (it opens nothing).
-            var items = new List<object>(SettingsPages.Find(sender.Text, ShowExperimental));
+            List<object> items = FindSettings(sender.Text);
             if (items.Count == 0)
             {
                 items.Add(Strings.SetSearchNoPage);
@@ -252,24 +355,78 @@ public sealed partial class SettingsWindow : Window
 
         box.QuerySubmitted += (sender, args) =>
         {
-            SettingsPage? page = args.ChosenSuggestion as SettingsPage;
-            if (page is null && args.ChosenSuggestion is null)
+            object? chosen = args.ChosenSuggestion;
+            if (chosen is null)
             {
-                List<SettingsPage> found = SettingsPages.Find(args.QueryText, ShowExperimental);
-                page = found.Count > 0 ? found[0] : null;
+                List<object> found = FindSettings(args.QueryText);
+                chosen = found.Count > 0 ? found[0] : null;
             }
 
-            if (page is null)
+            switch (chosen)
             {
-                return;
-            }
+                case SettingsPage page:
+                    sender.Text = string.Empty;
+                    sender.ItemsSource = null;
+                    GoToPage(page.Key);
+                    break;
+                case SettingEntry setting:
+                    sender.Text = string.Empty;
+                    sender.ItemsSource = null;
+                    GoToPage(setting.PageKey, setting.Label());
+                    break;
+                case WindowsSettingEntry windows:
+                    sender.Text = string.Empty;
+                    sender.ItemsSource = null;
+                    if (!Launcher.Start(windows.Uri))
+                    {
+                        Log.Warn("Settings search: Windows Settings page " + windows.Uri + " did not open.");
+                    }
 
-            sender.Text = string.Empty;
-            sender.ItemsSource = null;
-            GoToPage(page.Key);
+                    break;
+            }
         };
 
         return box;
+    }
+
+    /// <summary>What fits <paramref name="query"/> across pages, Machitan settings, and Windows Settings, best first.</summary>
+    private List<object> FindSettings(string query)
+    {
+        var ranked = new List<(int Rank, int Kind, int Index, object Item)>();
+        SearchRank.Query rankQuery = SearchRank.Prepare(query.Trim());
+        List<SettingsPage> pages = SettingsPages.Find(query, ShowExperimental);
+        for (int i = 0; i < pages.Count; i++)
+        {
+            ranked.Add((SearchRank.Of(pages[i].Name, in rankQuery), 0, i, pages[i]));
+        }
+
+        List<(int Rank, SettingEntry Entry)> settings = SettingsCatalog.FindMachitan(query, ShowExperimental);
+        for (int i = 0; i < settings.Count; i++)
+        {
+            ranked.Add((settings[i].Rank, 1, i, settings[i].Entry));
+        }
+
+        List<(int Rank, WindowsSettingEntry Entry)> windows = SettingsCatalog.FindWindows(query);
+        for (int i = 0; i < windows.Count; i++)
+        {
+            ranked.Add((windows[i].Rank, 2, i, windows[i].Entry));
+        }
+
+        ranked.Sort((a, b) => a.Rank != b.Rank ? a.Rank.CompareTo(b.Rank)
+            : a.Kind != b.Kind ? a.Kind.CompareTo(b.Kind)
+            : a.Index.CompareTo(b.Index));
+        var items = new List<object>();
+        foreach ((int Rank, int Kind, int Index, object Item) entry in ranked)
+        {
+            if (entry.Rank == SearchRank.NoMatch || items.Count >= 15)
+            {
+                continue;
+            }
+
+            items.Add(entry.Item);
+        }
+
+        return items;
     }
 
     private void OnNavSelectionChanged(NavigationView sender, NavigationViewSelectionChangedEventArgs args)
@@ -492,6 +649,16 @@ public sealed partial class SettingsWindow : Window
                 s => s.DockLabels,
                 (s, v) => s.DockLabels = v),
             ToggleRow(
+                Strings.SetAppNamesFocused,
+                Strings.SetAppNamesFocusedNote,
+                s => s.DockLabelsFocusedOnly,
+                (s, v) => s.DockLabelsFocusedOnly = v),
+            ToggleRow(
+                Strings.SetAppNamesTwoLines,
+                Strings.SetAppNamesTwoLinesNote,
+                s => s.DockLabelsTwoLines,
+                (s, v) => s.DockLabelsTwoLines = v),
+            ToggleRow(
                 Strings.SetTrayOnBar,
                 string.Empty,
                 s => s.TrayOnBar,
@@ -561,6 +728,15 @@ public sealed partial class SettingsWindow : Window
                 2,
                 s => s.IconSize,
                 (s, v) => s.IconSize = (int)Math.Round(v),
+                v => ((int)Math.Round(v)).ToString(CultureInfo.InvariantCulture)),
+            SliderRow(
+                Strings.SetSegmentGap,
+                Strings.SetSegmentGapNote,
+                ShellSettings.MinSegmentGap,
+                ShellSettings.MaxSegmentGap,
+                1,
+                s => s.SegmentGap,
+                (s, v) => s.SegmentGap = (int)Math.Round(v),
                 v => ((int)Math.Round(v)).ToString(CultureInfo.InvariantCulture)),
             ComboRow(
                 Strings.SetCorners,
@@ -710,7 +886,9 @@ public sealed partial class SettingsWindow : Window
 
         AddSection(Strings.SetStartMenu);
         AddCard(
-            ToggleRow(Strings.SetMostUsed, Strings.SetMostUsedNote, s => s.StartMostUsed, (s, on) => s.StartMostUsed = on));
+            ToggleRow(Strings.SetMostUsed, Strings.SetMostUsedNote, s => s.StartMostUsed, (s, on) => s.StartMostUsed = on),
+            ToggleRow(Strings.SetProfileJoined, Strings.SetProfileJoinedNote, s => s.StartProfileJoined, (s, on) => s.StartProfileJoined = on),
+            ToggleRow(Strings.SetProfileCircular, Strings.SetProfileCircularNote, s => s.StartProfileCircular, (s, on) => s.StartProfileCircular = on));
 
         AddSection(Strings.SetPowerMenu);
         AddCard(
@@ -1216,7 +1394,26 @@ public sealed partial class SettingsWindow : Window
                 Strings.SetWeather,
                 string.Empty,
                 s => s.InfoLineShowWeather,
-                (s, on) => s.InfoLineShowWeather = on));
+                (s, on) => s.InfoLineShowWeather = on),
+            ComboRow(
+                Strings.SetInfoLineOrder,
+                Strings.SetInfoLineOrderNote,
+                new[]
+                {
+                    Strings.SetWeather + " | " + Strings.SetTime + " | " + Strings.SetDate,
+                    Strings.SetWeather + " | " + Strings.SetDate + " | " + Strings.SetTime,
+                    Strings.SetTime + " | " + Strings.SetWeather + " | " + Strings.SetDate,
+                    Strings.SetTime + " | " + Strings.SetDate + " | " + Strings.SetWeather,
+                    Strings.SetDate + " | " + Strings.SetWeather + " | " + Strings.SetTime,
+                    Strings.SetDate + " | " + Strings.SetTime + " | " + Strings.SetWeather,
+                },
+                s => (int)s.InfoLineOrder,
+                (s, i) => s.InfoLineOrder = (InfoLineOrder)i),
+            ToggleRow(
+                Strings.SetInfoLineDividers,
+                Strings.SetInfoLineDividersNote,
+                s => s.InfoLineDividers,
+                (s, on) => s.InfoLineDividers = on));
 
         AddSection(Strings.SetWeatherPlace);
         AddCard(
@@ -1465,7 +1662,8 @@ public sealed partial class SettingsWindow : Window
 
     /// <summary>
     /// "Shortcuts in apps running as administrator": read from the shell each time (on only for
-    /// this copy of Machitan.exe); switching asks Windows (one prompt each way).
+    /// this copy of Machitan.exe). The installed copy uses the installer's task; a dev or
+    /// portable copy asks each session, and the note says which.
     /// </summary>
     private Grid AdminKeysRow()
     {
@@ -1508,7 +1706,10 @@ public sealed partial class SettingsWindow : Window
             }
         };
 
-        return Row(label, Strings.SetAdminKeysNote, toggle);
+        string note = AdminKeys.IsProtectedCurrentCopy
+            ? Strings.SetAdminKeysNote
+            : Strings.SetAdminKeysNoteSession;
+        return Row(label, note, toggle);
     }
 
     private void BuildPrivacyPage()
@@ -1660,7 +1861,11 @@ public sealed partial class SettingsWindow : Window
         };
     }
 
-    /// <summary>Label and description on the left, the control on the right (or below when stacked).</summary>
+    /// <summary>
+    /// Label and description on the left, the control on the right (or below when stacked).
+    /// The label is stamped on the row so search can scroll to it (GoToPage's anchor).
+    /// A new row also needs an entry in SettingsCatalog, or search will not find it.
+    /// </summary>
     private static Grid Row(string label, string description, FrameworkElement control, bool stacked = false)
     {
         var text = new StackPanel { VerticalAlignment = VerticalAlignment.Center, Spacing = 2 };
@@ -1670,7 +1875,7 @@ public sealed partial class SettingsWindow : Window
             text.Children.Add(new TextBlock { Text = description, FontSize = 12, Opacity = 0.7, TextWrapping = TextWrapping.Wrap });
         }
 
-        var grid = new Grid { Padding = new Thickness(0, 12, 0, 12), ColumnSpacing = 24, RowSpacing = 8 };
+        var grid = new Grid { Padding = new Thickness(0, 12, 0, 12), ColumnSpacing = 24, RowSpacing = 8, Tag = label };
         if (stacked)
         {
             grid.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
@@ -2409,7 +2614,7 @@ public sealed partial class SettingsWindow : Window
         text.Children.Add(detail);
         text.Children.Add(bar);
         var buttons = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 8, VerticalAlignment = VerticalAlignment.Center };
-        var grid = new Grid { Padding = new Thickness(0, 12, 0, 12), ColumnSpacing = 24 };
+        var grid = new Grid { Padding = new Thickness(0, 12, 0, 12), ColumnSpacing = 24, Tag = Strings.SetUpdates };
         grid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
         grid.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
         Grid.SetColumn(buttons, 1);

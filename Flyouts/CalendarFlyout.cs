@@ -15,31 +15,40 @@ using Microsoft.UI.Xaml.Media;
 namespace Machitan.Flyouts;
 
 /// <summary>
-/// Win+N (and a click on the info line): the time, today's date and a month calendar
-/// (Windows' own CalendarView), next to the info line while it is shown (below it, in a top
-/// corner), else lined up with the bar like Start. The calendar folds away with the arrow
-/// button (remembered in settings), and the clock can show seconds (Settings, off by default).
-/// There is no notification list: Machitan keeps no notification history and shows none.
+/// Win+N (and a click on the info line): a header with the time (seconds in the accent
+/// colour when chosen in Settings) over today's date, the current week as a strip with
+/// today circled, then "Up next" with an Expand button that reveals the month calendar
+/// (Windows' own CalendarView). Next to the info line while it is shown, else lined up
+/// with the bar like Start. The expanded state is remembered in settings. Machitan reads
+/// no calendar yet, so Up next says so instead of inventing events, and there is no
+/// notification list: Machitan keeps no notification history and shows none.
 /// </summary>
 public sealed partial class CalendarFlyout : FlyoutWindow
 {
     private const double InnerPadDip = 16;
     /// <summary>Wide enough for three-letter day names (48 DIP a column).</summary>
     private const double CalendarWidthDip = 336;
-    private const double HeaderHeightDip = 60;
-    private const double SpacingDip = 12;
+    private const double HeaderHeightDip = 104;
+    private const double WeekHeightDip = 64;
+    private const double AgendaHeightDip = 300;
+    private const double BoxGapDip = 8;
 
     private const int FoldGlyph = 0xE70D;
     private const int UnfoldGlyph = 0xE70E;
 
     private readonly TextBlock _time;
     private readonly TextBlock _date;
-    private readonly Button _today;
-    private readonly Button _fold;
-    private readonly FontIcon _foldIcon;
+    private readonly TextBlock _weather;
+    private readonly TextBlock _weatherDetail;
+    private readonly Grid _weekStrip;
+    private readonly TextBlock _expandText;
+    private readonly FontIcon _expandIcon;
+    private readonly Button _expand;
     private readonly CalendarView _calendar;
     private readonly DispatcherQueueTimer _clock;
     private bool _collapsed;
+    private DateTime _selectedDay = DateTime.Today;
+    private DateTime _weekShownFor = DateTime.MinValue;
 
     /// <summary>
     /// The calendar's own height for six weeks; a first guess until it has laid itself out
@@ -52,48 +61,117 @@ public sealed partial class CalendarFlyout : FlyoutWindow
     {
         _time = new TextBlock
         {
-            FontSize = 28,
+            FontSize = 40,
             FontWeight = FontWeights.SemiLight,
+            VerticalAlignment = VerticalAlignment.Bottom,
         };
         _date = new TextBlock
         {
             FontSize = 14,
-            Opacity = 0.8,
+            Opacity = 0.85,
             TextTrimming = TextTrimming.CharacterEllipsis,
         };
 
-        var clockText = new StackPanel { VerticalAlignment = VerticalAlignment.Center };
-        clockText.Children.Add(_time);
-        clockText.Children.Add(_date);
-
-        _today = MakeTextButton(Strings.CalToday, ShowToday);
-
-        _foldIcon = MakeGlyph(FoldGlyph, 12);
-        _fold = new Button
+        var headerText = new StackPanel
         {
-            Content = _foldIcon,
-            Width = 36,
-            Height = 30,
-            Padding = new Thickness(0),
+            Padding = new Thickness(InnerPadDip, 12, InnerPadDip, 12),
+            VerticalAlignment = VerticalAlignment.Center,
+        };
+        headerText.Children.Add(_time);
+        headerText.Children.Add(_date);
+
+        // Weather on the right of the clock pane, when a fresh reading exists.
+        _weather = new TextBlock
+        {
+            FontSize = 28,
+            FontWeight = FontWeights.SemiLight,
+            HorizontalAlignment = HorizontalAlignment.Right,
+        };
+        _weatherDetail = new TextBlock
+        {
+            FontSize = 12,
+            Opacity = 0.85,
+            HorizontalAlignment = HorizontalAlignment.Right,
+            TextTrimming = TextTrimming.CharacterEllipsis,
+        };
+        var weatherText = new StackPanel
+        {
+            Padding = new Thickness(0, 12, InnerPadDip, 12),
+            VerticalAlignment = VerticalAlignment.Center,
+            HorizontalAlignment = HorizontalAlignment.Right,
+        };
+        weatherText.Children.Add(_weather);
+        weatherText.Children.Add(_weatherDetail);
+        var headerRow = new Grid();
+        headerRow.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+        headerRow.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+        headerRow.Children.Add(headerText);
+        Grid.SetColumn(weatherText, 1);
+        headerRow.Children.Add(weatherText);
+
+        // A soft accent gradient over the header box, like the reference's photo band
+        // but in Machitan's own colour.
+        var headerTint = new Border
+        {
+            CornerRadius = new CornerRadius(BoxRadius),
+            IsHitTestVisible = false,
+        };
+        _headerTint = headerTint;
+        var header = new Grid { Height = HeaderHeightDip };
+        header.Children.Add(headerTint);
+        header.Children.Add(headerRow);
+
+        _weekStrip = new Grid
+        {
+            Height = WeekHeightDip,
+            Padding = new Thickness(8, 6, 8, 6),
+        };
+        for (int i = 0; i < 7; i++)
+        {
+            _weekStrip.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+        }
+
+        _expandText = new TextBlock { FontSize = 13, VerticalAlignment = VerticalAlignment.Center };
+        _expandIcon = MakeGlyph(UnfoldGlyph, 11);
+        var expandContent = new StackPanel
+        {
+            Orientation = Orientation.Horizontal,
+            Spacing = 6,
+            VerticalAlignment = VerticalAlignment.Center,
+        };
+        expandContent.Children.Add(_expandIcon);
+        expandContent.Children.Add(_expandText);
+        _expand = new Button
+        {
+            Content = expandContent,
+            Height = 32,
+            Padding = new Thickness(12, 0, 12, 0),
             CornerRadius = new CornerRadius(SmallRadius),
             VerticalAlignment = VerticalAlignment.Center,
         };
-        _fold.Click += (_, _) => SetCollapsed(!_collapsed, save: true);
+        _expand.Click += (_, _) => SetCollapsed(!_collapsed, save: true);
 
-        var header = new Grid { Height = HeaderHeightDip, ColumnSpacing = 8 };
-        header.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
-        header.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
-        header.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
-        header.Children.Add(clockText);
-        Grid.SetColumn(_today, 1);
-        header.Children.Add(_today);
-        Grid.SetColumn(_fold, 2);
-        header.Children.Add(_fold);
+        var upNext = new TextBlock
+        {
+            Text = Strings.CalUpNext,
+            FontSize = 15,
+            FontWeight = FontWeights.SemiBold,
+            VerticalAlignment = VerticalAlignment.Center,
+        };
+        var agendaHeader = new Grid { ColumnSpacing = 8 };
+        agendaHeader.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+        agendaHeader.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+        agendaHeader.Children.Add(upNext);
+        Grid.SetColumn(_expand, 1);
+        agendaHeader.Children.Add(_expand);
+
+        var agendaView = new AgendaView(() => _selectedDay);
 
         _calendar = new CalendarView
         {
             Width = CalendarWidthDip,
             DayOfWeekFormat = CalendarDayNames.Format,
+            FirstDayOfWeek = Windows.Globalization.DayOfWeek.Monday,
             SelectionMode = CalendarViewSelectionMode.None,
             IsTodayHighlighted = true,
             IsOutOfScopeEnabled = true,
@@ -107,15 +185,20 @@ public sealed partial class CalendarFlyout : FlyoutWindow
         CalendarDayNames.Fit(_calendar, "Calendar");
         _calendar.SizeChanged += (_, e) => OnCalendarSized(e.NewSize.Height);
 
-        var body = new StackPanel
+        var agenda = new StackPanel
         {
-            Padding = new Thickness(InnerPadDip),
-            Spacing = SpacingDip,
+            Padding = new Thickness(InnerPadDip, 12, InnerPadDip, 12),
+            Spacing = 10,
         };
-        body.Children.Add(header);
-        body.Children.Add(_calendar);
+        agenda.Children.Add(agendaHeader);
+        agenda.Children.Add(agendaView.Root);
+        agenda.Children.Add(_weekStrip);
+        agenda.Children.Add(_calendar);
 
-        Root.Children.Add(MakeBox(body, BoxRadius));
+        var body = new StackPanel { Spacing = BoxGapDip };
+        body.Children.Add(MakeBox(header, BoxRadius));
+        body.Children.Add(MakeBox(agenda, BoxRadius));
+        Root.Children.Add(body);
 
         _clock = DispatcherQueue.CreateTimer();
         _clock.Interval = TimeSpan.FromSeconds(1);
@@ -125,11 +208,12 @@ public sealed partial class CalendarFlyout : FlyoutWindow
         SetCollapsed(Host.Settings.Current.CalendarCollapsed, save: false);
     }
 
+    private readonly Border _headerTint;
+
     private static double ContentWidthDip => CalendarWidthDip + (2 * InnerPadDip);
 
-    private double ContentHeightDip => _collapsed
-        ? HeaderHeightDip + (2 * InnerPadDip)
-        : HeaderHeightDip + SpacingDip + _calendarHeightDip + (2 * InnerPadDip);
+    private double ContentHeightDip => HeaderHeightDip + AgendaHeightDip + BoxGapDip
+        + (_collapsed ? WeekHeightDip + 10 : _calendarHeightDip + 10);
 
     /// <summary>Win+N: open, or close when already open.</summary>
     internal void Toggle()
@@ -140,25 +224,22 @@ public sealed partial class CalendarFlyout : FlyoutWindow
             return;
         }
 
+        _selectedDay = DateTime.Today;
+        Host.Weather.Changed += UpdateWeather;
+        Host.Weather.SetWanted(this, true);
         UpdateClock();
+        UpdateWeather();
+        BuildWeekStrip();
         ShowToday();
         _clock.Start();
         Present(ContentWidthDip, ContentHeightDip, FlyoutPlacement.BesideBar);
-        DispatcherQueue.TryEnqueue(() =>
-        {
-            if (_collapsed)
-            {
-                _fold.Focus(FocusState.Programmatic);
-            }
-            else
-            {
-                _calendar.Focus(FocusState.Programmatic);
-            }
-        });
+        DispatcherQueue.TryEnqueue(() => _expand.Focus(FocusState.Programmatic));
     }
 
     private protected override void OnHiding()
     {
+        Host.Weather.Changed -= UpdateWeather;
+        Host.Weather.SetWanted(this, false);
         _clock.Stop();
         Anchor = null;
     }
@@ -182,13 +263,15 @@ public sealed partial class CalendarFlyout : FlyoutWindow
     private void SetCollapsed(bool collapsed, bool save)
     {
         _collapsed = collapsed;
+        // The week row is the calendar collapsed; expanding swaps it for the month.
         _calendar.Visibility = collapsed ? Visibility.Collapsed : Visibility.Visible;
-        _today.Visibility = collapsed ? Visibility.Collapsed : Visibility.Visible;
-        _foldIcon.Glyph = ((char)(collapsed ? UnfoldGlyph : FoldGlyph)).ToString();
+        _weekStrip.Visibility = collapsed ? Visibility.Visible : Visibility.Collapsed;
+        _expandIcon.Glyph = ((char)(collapsed ? UnfoldGlyph : FoldGlyph)).ToString();
+        _expandText.Text = collapsed ? Strings.CalExpand : Strings.CalCollapse;
 
         string name = collapsed ? Strings.CalShow : Strings.CalHide;
-        AutomationProperties.SetName(_fold, name);
-        ToolTipService.SetToolTip(_fold, name);
+        AutomationProperties.SetName(_expand, name);
+        ToolTipService.SetToolTip(_expand, name);
 
         if (IsOpen)
         {
@@ -217,17 +300,132 @@ public sealed partial class CalendarFlyout : FlyoutWindow
         }
     }
 
+    /// <summary>The weather at the header's right; nothing without a fresh reading.</summary>
+    private void UpdateWeather()
+    {
+        WeatherReading? reading = Host.Weather.Current;
+        if (reading is null || !reading.IsFresh)
+        {
+            _weather.Text = string.Empty;
+            _weatherDetail.Text = string.Empty;
+            return;
+        }
+
+        _weather.Text = reading.Symbol + " " + Math.Round(reading.TemperatureC).ToString(CultureInfo.CurrentCulture) + " \u00B0C";
+        _weatherDetail.Text = reading.TodayMaxC is double max && reading.TodayMinC is double min
+            ? reading.Description + "  " + Math.Round(min).ToString(CultureInfo.CurrentCulture)
+                + "\u00B0 / " + Math.Round(max).ToString(CultureInfo.CurrentCulture) + "\u00B0"
+            : reading.Description;
+    }
+
     private void ShowToday()
     {
         _calendar.SetDisplayDate(DateTimeOffset.Now);
     }
 
-    /// <summary>The time and date in the user's own format; seconds when chosen in Settings.</summary>
+    /// <summary>The current week, Monday first; today circled in the accent, the picked day ringed.</summary>
+    private void BuildWeekStrip()
+    {
+        DateTime today = DateTime.Today;
+        _weekShownFor = today;
+        int sinceMonday = ((int)today.DayOfWeek + 6) % 7;
+        DateTime monday = today.AddDays(-sinceMonday);
+        Windows.UI.Color accent = Host.Accent.Current;
+
+        _weekStrip.Children.Clear();
+        for (int i = 0; i < 7; i++)
+        {
+            DateTime day = monday.AddDays(i);
+            bool isToday = day == today;
+            bool isSelected = day == _selectedDay;
+
+            var letter = new TextBlock
+            {
+                Text = day.ToString("ddd", CultureInfo.CurrentCulture).Substring(0, 1),
+                FontSize = 11,
+                Opacity = 0.65,
+                HorizontalAlignment = HorizontalAlignment.Center,
+            };
+            var number = new TextBlock
+            {
+                Text = day.Day.ToString(CultureInfo.CurrentCulture),
+                FontSize = 15,
+                FontWeight = isToday ? FontWeights.SemiBold : FontWeights.Normal,
+                HorizontalAlignment = HorizontalAlignment.Center,
+                VerticalAlignment = VerticalAlignment.Center,
+            };
+            var circle = new Border
+            {
+                Width = 36,
+                Height = 36,
+                CornerRadius = new CornerRadius(18),
+                HorizontalAlignment = HorizontalAlignment.Center,
+                Background = isToday
+                    ? new SolidColorBrush(ColorHelper.FromArgb(0x59, accent.R, accent.G, accent.B))
+                    : new SolidColorBrush(Colors.Transparent),
+                BorderThickness = new Thickness(isSelected && !isToday ? 1.5 : 0),
+                BorderBrush = new SolidColorBrush(accent),
+                Child = number,
+            };
+            var cell = new StackPanel { Spacing = 2, HorizontalAlignment = HorizontalAlignment.Center };
+            cell.Children.Add(letter);
+            cell.Children.Add(circle);
+
+            var button = new Button
+            {
+                Content = cell,
+                Padding = new Thickness(0),
+                Background = new SolidColorBrush(Colors.Transparent),
+                BorderThickness = new Thickness(0),
+                HorizontalAlignment = HorizontalAlignment.Center,
+                VerticalAlignment = VerticalAlignment.Center,
+            };
+            AutomationProperties.SetName(button, day.ToString("D", CultureInfo.CurrentCulture));
+            DateTime picked = day;
+            button.Click += (_, _) =>
+            {
+                _selectedDay = picked;
+                _calendar.SetDisplayDate(new DateTimeOffset(picked));
+                BuildWeekStrip();
+            };
+            Grid.SetColumn(button, i);
+            _weekStrip.Children.Add(button);
+        }
+    }
+
+    /// <summary>
+    /// The time and date in the user's own format. Seconds sit beside the time in the
+    /// accent colour when chosen in Settings, like the reference's orange seconds.
+    /// </summary>
     private void UpdateClock()
     {
         DateTime now = DateTime.Now;
-        string timeFormat = Host.Settings.Current.CalendarShowSeconds ? "T" : "t";
-        _time.Text = now.ToString(timeFormat, CultureInfo.CurrentCulture);
+        _time.Text = now.ToString(Host.Settings.Current.CalendarShowSeconds ? "T" : "t", CultureInfo.CurrentCulture);
         _date.Text = now.ToString("D", CultureInfo.CurrentCulture);
+
+        Windows.UI.Color accent = Host.Accent.Current;
+        _headerTint.Background = new LinearGradientBrush
+        {
+            StartPoint = new Windows.Foundation.Point(0, 0),
+            EndPoint = new Windows.Foundation.Point(1, 1),
+            GradientStops =
+            {
+                new GradientStop
+                {
+                    Offset = 0,
+                    Color = ColorHelper.FromArgb(0x40, accent.R, accent.G, accent.B),
+                },
+                new GradientStop
+                {
+                    Offset = 1,
+                    Color = ColorHelper.FromArgb(0x0D, accent.R, accent.G, accent.B),
+                },
+            },
+        };
+
+        if (IsOpen && _weekShownFor != DateTime.Today)
+        {
+            BuildWeekStrip();
+        }
     }
 }

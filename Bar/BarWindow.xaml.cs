@@ -70,6 +70,22 @@ public sealed partial class BarWindow : Window
     private long _lastInsideTick;
 
     private SlideState _slide = SlideState.Shown;
+
+    // Expand/shrink animation: the window jumps to its final rectangle once (one layout,
+    // one region cut), then the compositor slides and clips the already-laid-out content
+    // from the old rectangle's place to its own, with a slight overshoot. No per-frame
+    // window resizing, relayout or region rebuild while it moves.
+    private const int WidthAnimMs = 260;
+    private const int WidthAnimSteps = 16;
+
+    private Visual? _barHostVisual;
+    private InsetClip? _widthClip;
+    private bool _animActive;
+    private double _animFromLeft;
+    private double _animFromWidth;
+    private RECT _animTo;
+    private DateTime _animStart;
+    private int _animGeneration;
     private bool _fullscreenApp;
     private bool _menuOpen;
     private bool _placing;
@@ -196,6 +212,7 @@ public sealed partial class BarWindow : Window
         _healTimer.Stop();
         _fastTimer.Stop();
         _dragTimer?.Stop();
+        ResetWidthAnimation();
         _appBar?.Release();
 
         CancelDrag();
@@ -479,6 +496,15 @@ public sealed partial class BarWindow : Window
             settings.SearchMode,
             settings.SearchPlace,
             settings.DockLabels,
+            settings.DockLabelsFocusedOnly,
+            settings.DockLabelsTwoLines,
+            settings.SegmentGap,
+            settings.InfoLineEnabled,
+            settings.ShowDuoRing,
+            settings.InfoLineShowDate,
+            settings.InfoLineShowTime,
+            settings.InfoLineShowSeconds,
+            settings.InfoLineShowWeather,
             settings.ShowStartOnBar,
             settings.ShowAppsOnBar,
             settings.TrayOnBar,
@@ -558,6 +584,9 @@ public sealed partial class BarWindow : Window
             int pad = (int)Math.Round(WindowPadDip * scale);
             int maxWidth = Math.Max(_monitor.Width - (2 * margin), pillHeight);
 
+            // Labels shrink/hide before the bar runs off the display (FitLabels).
+            FitLabels(maxWidth / scale);
+
             int barWidth;
             if (settings.TaskbarMode == TaskbarMode.Classic)
             {
@@ -629,8 +658,31 @@ public sealed partial class BarWindow : Window
             }
 
             bool inPlace = User32.GetWindowRect(_hwnd, out RECT current) && current.SameAs(windowRect);
-            if (!inPlace)
+            bool animatingHere = _animActive && _animTo.SameAs(windowRect);
+            if (!inPlace || (_animActive && !animatingHere))
             {
+                // Where the bar visibly is now: last target, or the middle of a width
+                // animation already running (a takeover starts from there, not from the
+                // window rectangle, which is already at its final place).
+                double fromLeft = previous.Left - pad;
+                double fromWidth = previous.Width + (2 * pad);
+                int fromHeight = previous.Height + (2 * pad);
+                if (_animActive)
+                {
+                    (fromLeft, fromWidth) = CurrentAnimLeftWidth();
+                    fromHeight = _animTo.Height;
+                }
+
+                // Width changes (apps opening/closing, labels flipping) ease with a
+                // little bounce; first placement, monitor moves and height changes jump.
+                bool animate = Motion.IsOn(settings)
+                    && previous.Width > 0
+                    && !monitorMoved
+                    && Math.Abs(windowRect.Width - fromWidth) > 2
+                    && windowRect.Height == fromHeight;
+
+                // The window goes to its final rectangle once, whatever happens next:
+                // one layout at the final size, then only the compositor moves.
                 bool moved = User32.SetWindowPos(
                     _hwnd,
                     User32.HWND_TOPMOST,
@@ -647,6 +699,28 @@ public sealed partial class BarWindow : Window
                         HideUnplacedCopy();
                     }
                 }
+
+                if (moved && animate)
+                {
+                    // How content sits inside the window's width: left (0), centred
+                    // (0.5) or right (1). Only the stacked bars centre or right-align
+                    // their lines inside the window; every other mode left-aligns its
+                    // content and the window's own place does the aligning.
+                    double anchor = settings.TaskbarSplit == TaskbarSplit.Stacked
+                        && settings.TaskbarMode != TaskbarMode.Classic
+                        ? settings.DockAlignment switch
+                        {
+                            DockAlignment.Left => 0d,
+                            DockAlignment.Right => 1d,
+                            _ => 0.5d,
+                        }
+                        : 0d;
+                    AnimateWidth(fromLeft, fromWidth, windowRect, scale, anchor, pad);
+                }
+                else
+                {
+                    ResetWidthAnimation();
+                }
             }
         }
         catch (Exception ex)
@@ -660,6 +734,147 @@ public sealed partial class BarWindow : Window
         finally
         {
             _placing = false;
+        }
+    }
+
+    /// <summary>
+    /// Eases the bar from the window rectangle it visibly had (<paramref name="fromLeft"/>/
+    /// <paramref name="fromWidth"/>, physical pixels) to <paramref name="to"/> over 260 ms
+    /// with an ease-out-back curve: it overshoots the new width a touch, then settles.
+    /// The window is already at <paramref name="to"/> and the content is laid out at its
+    /// final size; only the BarHost visual's offset and clip move, on the compositor, so
+    /// segments keep their real sizes and gaps and nothing relayouts per frame.
+    /// <paramref name="anchor"/> is where content sits across the window's width: 0 left,
+    /// 0.5 centred, 1 right (only the stacked bars centre or right-align inside the
+    /// window; elsewhere the window's own place does the aligning).
+    /// A newer placement takes over from wherever the animation currently is.
+    /// </summary>
+    private void AnimateWidth(double fromLeft, double fromWidth, RECT to, double scale, double anchor, int padPx)
+    {
+        try
+        {
+            Visual visual = BarHostVisual();
+            _widthClip ??= visual.Compositor.CreateInsetClip();
+            visual.Clip = _widthClip;
+            Compositor compositor = visual.Compositor;
+
+            _animFromLeft = fromLeft;
+            _animFromWidth = fromWidth;
+            _animTo = to;
+            _animStart = DateTime.UtcNow;
+            _animActive = true;
+            int generation = ++_animGeneration;
+
+            // Keyframes sampled from the same ease-out-back curve the timer used, so the
+            // bounce is unchanged and a takeover reads the same curve back (below).
+            var move = compositor.CreateScalarKeyFrameAnimation();
+            var clipLeft = compositor.CreateScalarKeyFrameAnimation();
+            var clipRight = compositor.CreateScalarKeyFrameAnimation();
+            double toWidth = to.Width;
+            for (int i = 0; i <= WidthAnimSteps; i++)
+            {
+                double eased = EaseOutBack(i / (double)WidthAnimSteps);
+                double width = fromWidth + ((toWidth - fromWidth) * eased);
+                double left = fromLeft + ((to.Left - fromLeft) * eased);
+
+                // Offset: follow the window edge's old place, plus the content's own
+                // shift across the old width (centred/right lines sat further over).
+                double offsetDip = ((left - to.Left) + (anchor * (width - toWidth))) / scale;
+
+                // Clip (BarHost-local DIP): show exactly the bar area the old window
+                // showed at this point of the curve.
+                double shownLeftDip = (-anchor * (width - toWidth)) / scale;
+                double shownWidthDip = Math.Max(width - (2 * padPx), 0) / scale;
+                double barWidthDip = Math.Max(toWidth - (2 * padPx), 0) / scale;
+
+                float progress = i / (float)WidthAnimSteps;
+                move.InsertKeyFrame(progress, (float)offsetDip);
+                clipLeft.InsertKeyFrame(progress, (float)shownLeftDip);
+                clipRight.InsertKeyFrame(progress, (float)(barWidthDip - shownLeftDip - shownWidthDip));
+            }
+
+            move.Duration = TimeSpan.FromMilliseconds(WidthAnimMs);
+            clipLeft.Duration = move.Duration;
+            clipRight.Duration = move.Duration;
+
+            CompositionScopedBatch batch = compositor.CreateScopedBatch(CompositionBatchTypes.Animation);
+            visual.StartAnimation("Translation.X", move);
+            _widthClip.StartAnimation("LeftInset", clipLeft);
+            _widthClip.StartAnimation("RightInset", clipRight);
+            batch.End();
+            batch.Completed += (_, _) => DispatcherQueue.TryEnqueue(() =>
+            {
+                // Also raised when a newer animation replaces this one; the generation
+                // check keeps that harmless. The end values are the rest values (0 offset,
+                // 0 insets), so nothing needs putting back here.
+                if (generation == _animGeneration)
+                {
+                    _animActive = false;
+                }
+            });
+        }
+        catch (Exception ex)
+        {
+            // No animation: the window is already at its final place, content unclipped.
+            Log.Warn("The bar's width change could not be animated; it jumps straight.", ex);
+            ResetWidthAnimation();
+        }
+    }
+
+    /// <summary>Where the running width animation visibly is (window left and width, physical pixels).</summary>
+    private (double Left, double Width) CurrentAnimLeftWidth()
+    {
+        double t = Math.Clamp((DateTime.UtcNow - _animStart).TotalMilliseconds / WidthAnimMs, 0, 1);
+        double eased = EaseOutBack(t);
+        double left = _animFromLeft + ((_animTo.Left - _animFromLeft) * eased);
+        double width = _animFromWidth + ((_animTo.Width - _animFromWidth) * eased);
+        return (left, width);
+    }
+
+    /// <summary>Ease-out-back, overshoot 1.2: a small bounce past the target, then it settles.</summary>
+    private static double EaseOutBack(double t)
+    {
+        const double c = 1.2;
+        double u = t - 1;
+        return 1 + ((c + 1) * u * u * u) + (c * u * u);
+    }
+
+    /// <summary>The BarHost visual, with translation enabled (created on first use).</summary>
+    private Visual BarHostVisual()
+    {
+        if (_barHostVisual is null)
+        {
+            ElementCompositionPreview.SetIsTranslationEnabled(BarHost, true);
+            _barHostVisual = ElementCompositionPreview.GetElementVisual(BarHost);
+        }
+
+        return _barHostVisual;
+    }
+
+    /// <summary>Stops any width animation and puts the content back at rest: no offset, no clip.</summary>
+    private void ResetWidthAnimation()
+    {
+        _animGeneration++;
+        _animActive = false;
+        try
+        {
+            if (_barHostVisual is { } visual)
+            {
+                visual.StopAnimation("Translation.X");
+                visual.Properties.InsertVector3("Translation", Vector3.Zero);
+            }
+
+            if (_widthClip is { } clip)
+            {
+                clip.StopAnimation("LeftInset");
+                clip.StopAnimation("RightInset");
+                clip.LeftInset = 0f;
+                clip.RightInset = 0f;
+            }
+        }
+        catch (Exception ex)
+        {
+            Log.Warn("The bar's width animation could not be stopped cleanly.", ex);
         }
     }
 

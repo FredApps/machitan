@@ -174,15 +174,45 @@
 
   </data>
 
+  <data name="CalAddEvent" xml:space="preserve">
+
+    <value>Add an event... (18:00 Title)</value>
+
+  </data>
+
   <data name="CalCalendar" xml:space="preserve">
 
     <value>Calendar</value>
 
   </data>
 
+  <data name="CalCollapse" xml:space="preserve">
+
+    <value>Collapse</value>
+
+  </data>
+
+  <data name="CalDeleteEvent" xml:space="preserve">
+
+    <value>Delete event</value>
+
+  </data>
+
+  <data name="CalExpand" xml:space="preserve">
+
+    <value>Expand</value>
+
+  </data>
+
   <data name="CalHide" xml:space="preserve">
 
     <value>Hide the calendar</value>
+
+  </data>
+
+  <data name="CalNoEvents" xml:space="preserve">
+
+    <value>No events.</value>
 
   </data>
 
@@ -195,6 +225,18 @@
   <data name="CalToday" xml:space="preserve">
 
     <value>Today</value>
+
+  </data>
+
+  <data name="CalTomorrow" xml:space="preserve">
+
+    <value>Tomorrow</value>
+
+  </data>
+
+  <data name="CalUpNext" xml:space="preserve">
+
+    <value>Up next</value>
 
   </data>
 
@@ -1943,6 +1985,12 @@
 
   </data>
 
+  <data name="SearchSettings" xml:space="preserve">
+
+    <value>Settings</value>
+
+  </data>
+
   <data name="SearchTryFiles" xml:space="preserve">
 
     <value>Search files for "{0}"</value>
@@ -2021,7 +2069,13 @@
 
   <data name="SetAdminKeysNote" xml:space="preserve">
 
-    <value>Windows asks once. A small part of Machitan then runs as administrator, only to see the keys.</value>
+    <value>Windows asks once to set this up. A small part of Machitan then runs as administrator, only to see the keys.</value>
+
+  </data>
+
+  <data name="SetAdminKeysNoteSession" xml:space="preserve">
+
+    <value>This copy is not in Program Files, so Windows asks each time Machitan starts. A small part of Machitan then runs as administrator, only to see the keys.</value>
 
   </data>
 
@@ -2052,6 +2106,30 @@
   <data name="SetAppNames" xml:space="preserve">
 
     <value>App names</value>
+
+  </data>
+
+  <data name="SetAppNamesFocused" xml:space="preserve">
+
+    <value>Label only the focused app</value>
+
+  </data>
+
+  <data name="SetAppNamesFocusedNote" xml:space="preserve">
+
+    <value>Other apps stay as icons until you switch to them.</value>
+
+  </data>
+
+  <data name="SetAppNamesTwoLines" xml:space="preserve">
+
+    <value>Split labels over two lines</value>
+
+  </data>
+
+  <data name="SetAppNamesTwoLinesNote" xml:space="preserve">
+
+    <value>When the bar is tall enough, a long name wraps instead of shrinking.</value>
 
   </data>
 
@@ -2454,6 +2532,30 @@
   <data name="SetInfoLine" xml:space="preserve">
 
     <value>Info line</value>
+
+  </data>
+
+  <data name="SetInfoLineDividers" xml:space="preserve">
+
+    <value>Dividers</value>
+
+  </data>
+
+  <data name="SetInfoLineDividersNote" xml:space="preserve">
+
+    <value>The | between the parts.</value>
+
+  </data>
+
+  <data name="SetInfoLineOrder" xml:space="preserve">
+
+    <value>Order</value>
+
+  </data>
+
+  <data name="SetInfoLineOrderNote" xml:space="preserve">
+
+    <value>How the weather, time and date sit in the pill.</value>
 
   </data>
 
@@ -2948,6 +3050,18 @@
 
   </data>
 
+  <data name="SetProfileCircular" xml:space="preserve">
+
+    <value>Circular profile picture</value>
+
+  </data>
+
+  <data name="SetProfileCircularNote" xml:space="preserve">
+
+    <value>A circle instead of a rounded square.</value>
+
+  </data>
+
   <data name="SetRecentItems" xml:space="preserve">
 
     <value>Recent items</value>
@@ -2992,6 +3106,18 @@
 
   </data>
 
+  <data name="SetProfileJoined" xml:space="preserve">
+
+    <value>Join the profile picture to the greeting</value>
+
+  </data>
+
+  <data name="SetProfileJoinedNote" xml:space="preserve">
+
+    <value>One box instead of two. Off keeps the picture in its own box.</value>
+
+  </data>
+
   <data name="SetSearch" xml:space="preserve">
 
     <value>Search</value>
@@ -3031,6 +3157,18 @@
   <data name="SetSeconds" xml:space="preserve">
 
     <value>Seconds</value>
+
+  </data>
+
+  <data name="SetSegmentGap" xml:space="preserve">
+
+    <value>Segment gap</value>
+
+  </data>
+
+  <data name="SetSegmentGapNote" xml:space="preserve">
+
+    <value>The space between the taskbar segments.</value>
 
   </data>
 
@@ -3662,7 +3800,7 @@
 
   <data name="StartSearchPlaceholder" xml:space="preserve">
 
-    <value>Search apps (files: for files)</value>
+    <value>Search apps</value>
 
   </data>
 
@@ -5148,7 +5286,7 @@
 
   <data name="DtReplaceExplorerDesc" xml:space="preserve">
 
-    <value>Machitan's own desktop, wallpaper and icons take over from Windows Explorer. File Explorer still opens folders on demand; turning this off, or exiting Machitan, brings Explorer back.</value>
+    <value>Machitan's own desktop, wallpaper and icons take over from Windows Explorer. File Explorer still opens folders on demand; turning this on, off, or exiting Machitan asks Windows for administrator rights each time. Turning this off, or exiting Machitan, brings Explorer back.</value>
 
   </data>
 

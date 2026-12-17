@@ -29,6 +29,9 @@ internal sealed record SearchAction(string Name, string Detail, int Glyph, Actio
     /// box finds it ("bar" finds Taskbar), and listed even when an app has the same name.
     /// </summary>
     internal bool IsMachitanPage { get; init; }
+
+    /// <summary>A setting, Machitan's or Windows': Start's search lists these under their own tab.</summary>
+    internal bool IsSetting { get; init; }
 }
 
 /// <summary>
@@ -173,30 +176,38 @@ internal static class SearchActions
         };
 
         // Machitan's Settings pages, in the sidebar's order: each opens Settings at that page.
-        foreach (SettingsPage page in SettingsPages.All(settings.ShowExperimental))
+        // About has no sidebar entry (the "Machitan" text opens it), so it is listed here itself.
+        var pages = new List<SettingsPage>(SettingsPages.All(settings.ShowExperimental)) { SettingsPages.AboutPage };
+        foreach (SettingsPage page in pages)
         {
             string key = page.Key;
             list.Add(new SearchAction(page.Name, Strings.SearchActMachitanSettings, page.Glyph, _ => host.OpenSettings(key)) { IsMachitanPage = true });
         }
 
+        // Every individual Machitan setting (SettingsCatalog): opens its page at its row.
+        // The experimental Desktop page's settings only show while experimental options are on.
+        foreach (SettingEntry setting in SettingsCatalog.Machitan)
+        {
+            if (!settings.ShowExperimental && setting.PageKey == SettingsPages.Desktop)
+            {
+                continue;
+            }
+
+            string key = setting.PageKey;
+            string label = setting.Label();
+            string pageName = SettingsPages.Named(key)?.Name ?? key;
+            list.Add(new SearchAction(label, pageName + " - " + Strings.SearchActMachitanSettings, PageGlyph,
+                _ => host.OpenSettings(key, label)) { IsMachitanPage = true, IsSetting = true, Words = setting.Words });
+        }
+
+        // Windows Settings pages (SettingsCatalog, shared with the Settings window's search).
+        foreach (WindowsSettingEntry windowsPage in SettingsCatalog.Windows)
+        {
+            list.Add(Page(windowsPage.Name(), windowsPage.Uri, windowsSettings, windowsPage.Words));
+        }
+
         list.AddRange(new SearchAction[]
         {
-            Page(Label(Strings.WinXSettings), "ms-settings:", windowsSettings, "Windows Settings"),
-            Page(Strings.SearchActDisplay, "ms-settings:display", windowsSettings, "screen", "brightness", "resolution"),
-            Page(Strings.SearchActSound, "ms-settings:sound", windowsSettings, "volume", "audio", "speakers"),
-            Page(Strings.SearchActBluetooth, "ms-settings:bluetooth", windowsSettings, "devices"),
-            Page(Strings.SearchActWifi, "ms-settings:network-wifi", windowsSettings, "wifi", "wireless"),
-            Page(Label(Strings.WinXNetworkConnections), "ms-settings:network", windowsSettings, "network", "internet"),
-            Page(Strings.SearchActPersonalization, "ms-settings:personalization", windowsSettings, "wallpaper", "background", "theme", "colors"),
-            Page(Label(Strings.WinXInstalledApps), "ms-settings:appsfeatures", windowsSettings, "uninstall", "apps"),
-            Page(Strings.SearchActDefaultApps, "ms-settings:defaultapps", windowsSettings),
-            Page(Strings.SearchActNotifications, "ms-settings:notifications", windowsSettings),
-            Page(Label(Strings.WinXPowerOptions), "ms-settings:powersleep", windowsSettings, "battery", "power", "sleep"),
-            Page(Strings.SearchActStorage, "ms-settings:storagesense", windowsSettings, "disk space"),
-            Page(Strings.SearchActDateTime, "ms-settings:dateandtime", windowsSettings, "time", "clock"),
-            Page(Strings.SearchActWindowsUpdate, "ms-settings:windowsupdate", windowsSettings, "update"),
-            Page(Label(Strings.WinXSystem), "ms-settings:about", windowsSettings, "about"),
-
             Tool(Label(Strings.WinXTaskManager), SystemFile("taskmgr.exe"), windows),
             Tool(Label(Strings.WinXDeviceManager), SystemFile("devmgmt.msc"), windows),
             Tool(Label(Strings.WinXEventViewer), SystemFile("eventvwr.msc"), windows),
@@ -242,7 +253,7 @@ internal static class SearchActions
     /// <summary>A Windows Settings page (opened with its ms-settings address).</summary>
     private static SearchAction Page(string name, string address, string detail, params string[] words)
     {
-        return new SearchAction(name, detail, PageGlyph, _ => Open(address, name)) { Words = words };
+        return new SearchAction(name, detail, PageGlyph, _ => Open(address, name)) { Words = words, IsSetting = true };
     }
 
     /// <summary>A Windows tool from the Win+X menu.</summary>

@@ -17,8 +17,8 @@ using Microsoft.UI.Xaml.Media;
 namespace Machitan.Widgets;
 
 /// <summary>
-/// The corner info line: one capsule with the date, the time (seconds optional) and the
-/// weather (each can be turned off; the line hides when nothing is left). Same fill as the
+/// The corner info line: one capsule with the weather, the time (seconds optional) and the
+/// date, divided by | (each can be turned off; the line hides when nothing is left). Same fill as the
 /// bar. The weather is for Windows' location or a place chosen in Settings. A click opens
 /// Machitan's own Win+N flyout (the calendar) next to the line, and closes it again.
 /// </summary>
@@ -26,7 +26,6 @@ public sealed partial class InfoLineWindow : CornerWidgetWindow
 {
     private const double WindowWidthDip = 420;
     private const double CapsuleRadius = LineHeightDip / 2;
-    private const string Separator = "\u00B7";
 
     private static readonly FontFamily SymbolFont = new("Segoe UI Symbol");
 
@@ -34,11 +33,13 @@ public sealed partial class InfoLineWindow : CornerWidgetWindow
     private readonly Border _hover;
     private readonly StackPanel _row;
     private readonly TextBlock _date;
-    private readonly TextBlock _dateDot;
     private readonly TextBlock _time;
-    private readonly TextBlock _weatherDot;
+    private readonly Border _weatherTint;
     private readonly TextBlock _weatherSymbol;
     private readonly TextBlock _temperature;
+    private readonly TextBlock _divider1;
+    private readonly TextBlock _divider2;
+    private string _arranged = string.Empty;
     private readonly DispatcherQueueTimer _clock;
     private readonly WeatherService _weather;
     private FrameworkElement? _fill;
@@ -49,11 +50,7 @@ public sealed partial class InfoLineWindow : CornerWidgetWindow
         : base(host, "info line", WindowWidthDip, fixedDisplay)
     {
         _date = MakeText(semiBold: false);
-        _dateDot = MakeText(semiBold: false, dim: true);
-        _dateDot.Text = Separator;
         _time = MakeText(semiBold: true);
-        _weatherDot = MakeText(semiBold: false, dim: true);
-        _weatherDot.Text = Separator;
         _weatherSymbol = new TextBlock
         {
             FontFamily = SymbolFont,
@@ -62,20 +59,20 @@ public sealed partial class InfoLineWindow : CornerWidgetWindow
             VerticalAlignment = VerticalAlignment.Center,
         };
         _temperature = MakeText(semiBold: false);
+        _divider1 = MakeText(semiBold: false, dim: true);
+        _divider1.Text = "|";
+        _divider2 = MakeText(semiBold: false, dim: true);
+        _divider2.Text = "|";
 
+        // The parts sit in the order Settings says (weather | time | date by
+        // default); ArrangeRow puts them in.
         _row = new StackPanel
         {
             Orientation = Orientation.Horizontal,
-            Spacing = 6,
+            Spacing = 8,
             Padding = new Thickness(14, 0, 14, 0),
             VerticalAlignment = VerticalAlignment.Center,
         };
-        _row.Children.Add(_date);
-        _row.Children.Add(_dateDot);
-        _row.Children.Add(_time);
-        _row.Children.Add(_weatherDot);
-        _row.Children.Add(_weatherSymbol);
-        _row.Children.Add(_temperature);
 
         _hover = new Border
         {
@@ -91,6 +88,9 @@ public sealed partial class InfoLineWindow : CornerWidgetWindow
             VerticalAlignment = VerticalAlignment.Top,
             Background = new SolidColorBrush(Colors.Transparent),
         };
+        // A soft gradient over the fill, coloured by the weather (see WeatherTint).
+        _weatherTint = new Border { CornerRadius = new CornerRadius(CapsuleRadius) };
+        _capsule.Children.Add(_weatherTint);
         _capsule.Children.Add(_hover);
         _capsule.Children.Add(_row);
         AutomationProperties.SetName(_capsule, Strings.InfoLineName);
@@ -252,15 +252,15 @@ public sealed partial class InfoLineWindow : CornerWidgetWindow
         if (reading is not null)
         {
             Set(_weatherSymbol, reading.Symbol);
-            Set(_temperature, Math.Round(reading.TemperatureC).ToString("0", CultureInfo.CurrentCulture) + "\u00B0");
+            Set(_temperature, Math.Round(reading.TemperatureC).ToString("0", CultureInfo.CurrentCulture) + " \u00B0C");
         }
 
         Show(_date, date);
-        Show(_dateDot, date && (time || weather));
         Show(_time, time);
-        Show(_weatherDot, weather && (date || time));
         Show(_weatherSymbol, weather);
+        _weatherTint.Background = weather && reading is not null ? WeatherTint(reading) : null;
         Show(_temperature, weather);
+        ArrangeRow(settings, weather, time, date);
 
         string tip = now.ToString("D", CultureInfo.CurrentCulture);
         if (reading is not null && settings.InfoLineShowWeather)
@@ -280,6 +280,130 @@ public sealed partial class InfoLineWindow : CornerWidgetWindow
 
         // Weather can appear or go stale; with only weather on, the line comes and goes with it.
         UpdateVisibility();
+    }
+
+    /// <summary>
+    /// Puts the visible parts in the chosen order, with a | between neighbours when
+    /// dividers are on. Rebuilt only when the arrangement actually changes, not
+    /// every second.
+    /// </summary>
+    private void ArrangeRow(ShellSettings settings, bool weather, bool time, bool date)
+    {
+        string arrangement = settings.InfoLineOrder + "|" + settings.InfoLineDividers
+            + "|" + weather + "|" + time + "|" + date;
+        if (arrangement == _arranged)
+        {
+            return;
+        }
+
+        _arranged = arrangement;
+        int[] order = settings.InfoLineOrder switch
+        {
+            InfoLineOrder.WeatherDateTime => new[] { 0, 2, 1 },
+            InfoLineOrder.TimeWeatherDate => new[] { 1, 0, 2 },
+            InfoLineOrder.TimeDateWeather => new[] { 1, 2, 0 },
+            InfoLineOrder.DateWeatherTime => new[] { 2, 0, 1 },
+            InfoLineOrder.DateTimeWeather => new[] { 2, 1, 0 },
+            _ => new[] { 0, 1, 2 },
+        };
+        bool[] visible = { weather, time, date };
+        TextBlock[] dividers = { _divider1, _divider2 };
+
+        _row.Children.Clear();
+        int shown = 0;
+        foreach (int part in order)
+        {
+            if (!visible[part])
+            {
+                continue;
+            }
+
+            if (shown > 0 && settings.InfoLineDividers)
+            {
+                _row.Children.Add(dividers[shown - 1]);
+            }
+
+            if (part == 0)
+            {
+                _row.Children.Add(_weatherSymbol);
+                _row.Children.Add(_temperature);
+            }
+            else
+            {
+                _row.Children.Add(part == 1 ? _time : _date);
+            }
+
+            shown++;
+        }
+    }
+
+    /// <summary>
+    /// The weather as a left-to-right gradient over the capsule: clear days amber into sky,
+    /// clear nights indigo into violet, rain blue into teal, snow pale cyan, thunder violet
+    /// into amber, cloud and fog greys. Kept faint so the text stays readable.
+    /// </summary>
+    private static LinearGradientBrush WeatherTint(WeatherReading reading)
+    {
+        (byte R, byte G, byte B) from;
+        (byte R, byte G, byte B) to;
+        switch (reading.Code)
+        {
+            case 0 when reading.IsDay:
+                from = (0xF5, 0xB0, 0x41);
+                to = (0x4C, 0xC2, 0xFF);
+                break;
+            case 0:
+                from = (0x2B, 0x3A, 0x67);
+                to = (0x7B, 0x5E, 0xA7);
+                break;
+            case 1 or 2 when reading.IsDay:
+                from = (0x6E, 0xB7, 0xE8);
+                to = (0xF2, 0xC1, 0x4E);
+                break;
+            case 1 or 2:
+                from = (0x3A, 0x47, 0x6B);
+                to = (0x8A, 0x7B, 0xA8);
+                break;
+            case 45 or 48:
+                from = (0xB8, 0xC0, 0xC8);
+                to = (0x8E, 0x9B, 0xA8);
+                break;
+            case >= 51 and <= 67:
+            case >= 80 and <= 82:
+                from = (0x2E, 0x6F, 0xB7);
+                to = (0x2E, 0xB7, 0xA8);
+                break;
+            case >= 71 and <= 77:
+            case 85 or 86:
+                from = (0xC8, 0xE6, 0xF5);
+                to = (0x8F, 0xC8, 0xE8);
+                break;
+            case >= 95:
+                from = (0x5E, 0x3A, 0x96);
+                to = (0xF5, 0xB0, 0x41);
+                break;
+            default:
+                from = (0x7A, 0x86, 0x94);
+                to = (0x55, 0x62, 0x70);
+                break;
+        }
+
+        var brush = new LinearGradientBrush
+        {
+            StartPoint = new Windows.Foundation.Point(0, 0),
+            EndPoint = new Windows.Foundation.Point(1, 0),
+        };
+        brush.GradientStops.Add(new GradientStop
+        {
+            Offset = 0,
+            Color = ColorHelper.FromArgb(0x38, from.R, from.G, from.B),
+        });
+        brush.GradientStops.Add(new GradientStop
+        {
+            Offset = 1,
+            Color = ColorHelper.FromArgb(0x38, to.R, to.G, to.B),
+        });
+        return brush;
     }
 
     private void OnWeatherChanged()

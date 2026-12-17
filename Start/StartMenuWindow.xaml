@@ -9,7 +9,8 @@
         Floating boxes on a see-through window: the gaps between the boxes show the wallpaper.
         Each box gets its fill (acrylic or translucent colour) inserted in code, behind its content.
         The 4 DIP padding keeps the window's edge outside the cut, like the bar.
-        Top: the user's box (greeting, folders, power). Left: search over the pinned
+        Top: the picture's own box, then the user's box (greeting, folders, power).
+        Left: search over the pinned
         categories. Right: All apps (Most used, then A to Z under clickable letters).
     -->
     <Grid
@@ -42,69 +43,107 @@
                 <RowDefinition Height="*" />
             </Grid.RowDefinitions>
 
-            <!--  The user's box: picture and greeting, the folder buttons, power  -->
-            <Grid x:Name="UserStrip" Grid.ColumnSpan="2">
-                <Grid Padding="8,0,10,0" ColumnSpacing="8">
-                    <Grid.ColumnDefinitions>
-                        <ColumnDefinition Width="Auto" />
-                        <ColumnDefinition Width="*" />
-                        <ColumnDefinition Width="Auto" />
-                    </Grid.ColumnDefinitions>
+            <!--
+                The picture's own box: a full rounded square filling the strip's height,
+                at the same 16 radius as the other boxes. Then the user's box: greeting,
+                the folder buttons, power.
+            -->
+            <Grid x:Name="TopStrip" Grid.ColumnSpan="2" ColumnSpacing="8">
+                <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="Auto" />
+                    <ColumnDefinition Width="*" />
+                </Grid.ColumnDefinitions>
+                <Grid
+                    x:Name="AvatarBox"
+                    Width="56"
+                    Height="56">
                     <!--  Opens Windows' Settings at Accounts > Your info.  -->
                     <Button
-                        x:Name="UserButton"
-                        Padding="6,4,12,4"
-                        VerticalAlignment="Center"
-                        AutomationProperties.AutomationId="StartUserButton"
+                        x:Name="AvatarButton"
+                        Padding="0"
+                        HorizontalAlignment="Stretch"
+                        VerticalAlignment="Stretch"
+                        HorizontalContentAlignment="Stretch"
+                        VerticalContentAlignment="Stretch"
+                        AutomationProperties.AutomationId="StartAvatarButton"
                         Background="Transparent"
                         BorderThickness="0"
                         Click="OnUserClicked"
-                        CornerRadius="10">
-                        <StackPanel Orientation="Horizontal" Spacing="12">
-                            <PersonPicture
-                                x:Name="Avatar"
-                                Width="32"
-                                Height="32" />
+                        CornerRadius="16">
+                        <Grid>
+                            <!--  Shown until the picture loads, and when none is set.  -->
+                            <TextBlock
+                                x:Name="AvatarInitials"
+                                HorizontalAlignment="Center"
+                                VerticalAlignment="Center"
+                                FontWeight="SemiBold"
+                                Style="{StaticResource SubtitleTextBlockStyle}" />
+                            <!--  The picture as the border's fill, so the corners round with it.  -->
+                            <Border x:Name="AvatarPictureBorder" CornerRadius="16">
+                                <Border.Background>
+                                    <ImageBrush x:Name="AvatarBrush" Stretch="UniformToFill" />
+                                </Border.Background>
+                            </Border>
+                        </Grid>
+                    </Button>
+                </Grid>
+                <Grid x:Name="UserStrip" Grid.Column="1">
+                    <Grid Padding="8,0,10,0" ColumnSpacing="8">
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="Auto" />
+                            <ColumnDefinition Width="*" />
+                            <ColumnDefinition Width="Auto" />
+                        </Grid.ColumnDefinitions>
+                        <!--  Opens Windows' Settings at Accounts > Your info.  -->
+                        <Button
+                            x:Name="UserButton"
+                            Padding="6,4,12,4"
+                            VerticalAlignment="Center"
+                            AutomationProperties.AutomationId="StartUserButton"
+                            Background="Transparent"
+                            BorderThickness="0"
+                            Click="OnUserClicked"
+                            CornerRadius="10">
                             <TextBlock
                                 x:Name="UserName"
                                 VerticalAlignment="Center"
                                 FontWeight="SemiBold"
                                 Style="{StaticResource SubtitleTextBlockStyle}"
                                 TextTrimming="CharacterEllipsis" />
-                        </StackPanel>
-                    </Button>
-                    <!--  Folder buttons chosen in Settings > Start, as in Windows' Start > Folders.  -->
-                    <StackPanel
-                        x:Name="FolderPanel"
-                        Grid.Column="1"
-                        HorizontalAlignment="Right"
-                        VerticalAlignment="Center"
-                        Orientation="Horizontal"
-                        Spacing="2" />
-                    <StackPanel
-                        x:Name="PowerPanel"
-                        Grid.Column="1"
-                        HorizontalAlignment="Right"
-                        VerticalAlignment="Center"
-                        Orientation="Horizontal"
-                        Spacing="6" />
-                    <Button
-                        x:Name="PowerButton"
-                        Grid.Column="2"
-                        Width="36"
-                        Height="32"
-                        Padding="0"
-                        VerticalAlignment="Center"
-                        AutomationProperties.AutomationId="StartPowerButton"
-                        Background="Transparent"
-                        BorderThickness="0"
-                        Click="OnPowerClicked"
-                        CornerRadius="{ThemeResource OverlayCornerRadius}">
-                        <FontIcon
-                            FontFamily="Segoe Fluent Icons, Segoe MDL2 Assets"
-                            FontSize="16"
-                            Glyph="&#xE7E8;" />
-                    </Button>
+                        </Button>
+                        <!--  Folder buttons chosen in Settings > Start, as in Windows' Start > Folders.  -->
+                        <StackPanel
+                            x:Name="FolderPanel"
+                            Grid.Column="1"
+                            HorizontalAlignment="Right"
+                            VerticalAlignment="Center"
+                            Orientation="Horizontal"
+                            Spacing="2" />
+                        <StackPanel
+                            x:Name="PowerPanel"
+                            Grid.Column="1"
+                            HorizontalAlignment="Right"
+                            VerticalAlignment="Center"
+                            Orientation="Horizontal"
+                            Spacing="6" />
+                        <Button
+                            x:Name="PowerButton"
+                            Grid.Column="2"
+                            Width="36"
+                            Height="32"
+                            Padding="0"
+                            VerticalAlignment="Center"
+                            AutomationProperties.AutomationId="StartPowerButton"
+                            Background="Transparent"
+                            BorderThickness="0"
+                            Click="OnPowerClicked"
+                            CornerRadius="{ThemeResource OverlayCornerRadius}">
+                            <FontIcon
+                                FontFamily="Segoe Fluent Icons, Segoe MDL2 Assets"
+                                FontSize="16"
+                                Glyph="&#xE7E8;" />
+                        </Button>
+                    </Grid>
                 </Grid>
             </Grid>
 
@@ -212,7 +251,7 @@
                             FontWeight="SemiBold"
                             Opacity="0.75"
                             Style="{StaticResource CaptionTextBlockStyle}" />
-                        <!--  While searching: Apps (apps and actions) or Files (the file search).  -->
+                        <!--  While searching: Apps (apps and actions), Files (the file search), or Settings.  -->
                         <StackPanel
                             x:Name="SearchTabs"
                             HorizontalAlignment="Right"
@@ -245,6 +284,19 @@
                                 CornerRadius="13">
                                 <TextBlock x:Name="FilesTabText" Style="{StaticResource CaptionTextBlockStyle}" />
                             </Button>
+                            <Button
+                                x:Name="SettingsTab"
+                                Height="26"
+                                MinHeight="0"
+                                MinWidth="0"
+                                Padding="10,0,10,0"
+                                AutomationProperties.AutomationId="StartSettingsTab"
+                                Background="Transparent"
+                                BorderThickness="0"
+                                Click="OnSettingsTabClicked"
+                                CornerRadius="13">
+                                <TextBlock x:Name="SettingsTabText" Style="{StaticResource CaptionTextBlockStyle}" />
+                            </Button>
                         </StackPanel>
                     </Grid>
                     <!--
@@ -264,6 +316,14 @@
                         x:Name="FilesList"
                         Grid.Row="1"
                         AutomationProperties.AutomationId="StartFilesList"
+                        IsItemClickEnabled="False"
+                        ItemContainerStyle="{StaticResource PlainRowContainer}"
+                        SelectionMode="None"
+                        Visibility="Collapsed" />
+                    <ListView
+                        x:Name="SettingsList"
+                        Grid.Row="1"
+                        AutomationProperties.AutomationId="StartSettingsList"
                         IsItemClickEnabled="False"
                         ItemContainerStyle="{StaticResource PlainRowContainer}"
                         SelectionMode="None"

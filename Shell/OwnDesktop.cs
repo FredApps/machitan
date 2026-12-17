@@ -131,7 +131,8 @@ internal sealed class OwnDesktop
             CloseAll();
             if (ExplorerShell.RestorePending)
             {
-                ExplorerShell.Restore();
+                // Off the UI thread: the restore asks Windows (UAC), which must not freeze the watch.
+                _ = System.Threading.Tasks.Task.Run(() => ExplorerShell.Restore());
             }
 
             return;

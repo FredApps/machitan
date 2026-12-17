@@ -258,9 +258,11 @@ internal static class Motion
             move.InsertKeyFrame(1f, toY, ease);
             move.Duration = TimeSpan.FromMilliseconds(ms);
 
-            // Arriving, the fade is done before the move; leaving, it takes the whole time.
+            // Arriving, the fade is done before the move and on the move's own decelerate
+            // curve (front-loaded, so the panel is there at once and settles in, as
+            // Windows' flyouts do); leaving, the fade takes the whole time, linear.
             ScalarKeyFrameAnimation fade = compositor.CreateScalarKeyFrameAnimation();
-            fade.InsertKeyFrame(1f, toOpacity, compositor.CreateLinearEasingFunction());
+            fade.InsertKeyFrame(1f, toOpacity, entering ? ease : compositor.CreateLinearEasingFunction());
             fade.Duration = TimeSpan.FromMilliseconds(entering ? Math.Max(1, ms * 2 / 3) : ms);
 
             CompositionScopedBatch batch = compositor.CreateScopedBatch(CompositionBatchTypes.Animation);

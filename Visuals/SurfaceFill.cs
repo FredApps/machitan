@@ -16,7 +16,10 @@ namespace Machitan.Visuals;
 /// </summary>
 internal static class SurfaceFill
 {
-    internal static FrameworkElement Create(ShellSettings settings, bool dark, double radiusDip)
+    internal static FrameworkElement Create(ShellSettings settings, bool dark, double radiusDip) =>
+        Create(settings, dark, new CornerRadius(radiusDip));
+
+    internal static FrameworkElement Create(ShellSettings settings, bool dark, CornerRadius radius)
     {
         bool acrylic = false;
         try
@@ -33,7 +36,7 @@ internal static class SurfaceFill
             // One backdrop instance per element: each drives its own controller.
             return new SystemBackdropElement
             {
-                CornerRadius = new CornerRadius(radiusDip),
+                CornerRadius = radius,
                 SystemBackdrop = new PersistentAcrylicBackdrop
                 {
                     UseDarkTint = dark,
@@ -45,7 +48,7 @@ internal static class SurfaceFill
         byte alpha = (byte)Math.Round(settings.Opacity * 255);
         return new Border
         {
-            CornerRadius = new CornerRadius(radiusDip),
+            CornerRadius = radius,
             Background = new SolidColorBrush(dark
                 ? ColorHelper.FromArgb(alpha, 32, 32, 32)
                 : ColorHelper.FromArgb(alpha, 243, 243, 243)),

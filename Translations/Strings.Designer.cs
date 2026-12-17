@@ -3366,6 +3366,69 @@ namespace Machitan {
 
         ///   Looks up a localized string similar to Open file location.
         /// <summary>
+        ///   Looks up a localized string similar to Add an event... (18:00 Title).
+        /// </summary>
+        internal static string CalAddEvent {
+            get {
+                return ResourceManager.GetString("CalAddEvent", resourceCulture);
+            }
+        }
+        
+        /// <summary>
+        ///   Looks up a localized string similar to Collapse.
+        /// </summary>
+        internal static string CalCollapse {
+            get {
+                return ResourceManager.GetString("CalCollapse", resourceCulture);
+            }
+        }
+        
+        /// <summary>
+        ///   Looks up a localized string similar to Delete event.
+        /// </summary>
+        internal static string CalDeleteEvent {
+            get {
+                return ResourceManager.GetString("CalDeleteEvent", resourceCulture);
+            }
+        }
+        
+        /// <summary>
+        ///   Looks up a localized string similar to Expand.
+        /// </summary>
+        internal static string CalExpand {
+            get {
+                return ResourceManager.GetString("CalExpand", resourceCulture);
+            }
+        }
+        
+        /// <summary>
+        ///   Looks up a localized string similar to No events. Machitan does not read a calendar yet..
+        /// </summary>
+        internal static string CalNoEvents {
+            get {
+                return ResourceManager.GetString("CalNoEvents", resourceCulture);
+            }
+        }
+        
+        /// <summary>
+        ///   Looks up a localized string similar to Tomorrow.
+        /// </summary>
+        internal static string CalTomorrow {
+            get {
+                return ResourceManager.GetString("CalTomorrow", resourceCulture);
+            }
+        }
+        
+        /// <summary>
+        ///   Looks up a localized string similar to Up next.
+        /// </summary>
+        internal static string CalUpNext {
+            get {
+                return ResourceManager.GetString("CalUpNext", resourceCulture);
+            }
+        }
+        
+        /// <summary>
         ///   Looks up a localized string similar to Back.
         /// </summary>
         internal static string OobeBack {
@@ -5569,7 +5632,7 @@ namespace Machitan {
 
         /// <summary>
 
-        ///   Looks up a localized string similar to Windows asks once. A small part of Machitan then runs as administrator, only to see the keys..
+        ///   Looks up a localized string similar to Windows asks once to set this up. A small part of Machitan then runs as administrator, only to see the keys..
 
         /// </summary>
 
@@ -5578,6 +5641,24 @@ namespace Machitan {
             get {
 
                 return ResourceManager.GetString("SetAdminKeysNote", resourceCulture);
+
+            }
+
+        }
+
+        
+
+        /// <summary>
+
+        ///   Looks up a localized string similar to This copy is not in Program Files, so Windows asks each time Machitan starts. A small part of Machitan then runs as administrator, only to see the keys..
+
+        /// </summary>
+
+        internal static string SetAdminKeysNoteSession {
+
+            get {
+
+                return ResourceManager.GetString("SetAdminKeysNoteSession", resourceCulture);
 
             }
 
@@ -7119,6 +7200,87 @@ namespace Machitan {
 
         ///   Looks up a localized string similar to Manual.
         /// <summary>
+        ///   Looks up a localized string similar to Settings.
+        /// </summary>
+        internal static string SearchSettings {
+            get {
+                return ResourceManager.GetString("SearchSettings", resourceCulture);
+            }
+        }
+        
+        /// <summary>
+        ///   Looks up a localized string similar to Label only the focused app.
+        /// </summary>
+        internal static string SetAppNamesFocused {
+            get {
+                return ResourceManager.GetString("SetAppNamesFocused", resourceCulture);
+            }
+        }
+        
+        /// <summary>
+        ///   Looks up a localized string similar to Other apps stay as icons until you switch to them..
+        /// </summary>
+        internal static string SetAppNamesFocusedNote {
+            get {
+                return ResourceManager.GetString("SetAppNamesFocusedNote", resourceCulture);
+            }
+        }
+        
+        /// <summary>
+        ///   Looks up a localized string similar to Split labels over two lines.
+        /// </summary>
+        internal static string SetAppNamesTwoLines {
+            get {
+                return ResourceManager.GetString("SetAppNamesTwoLines", resourceCulture);
+            }
+        }
+        
+        /// <summary>
+        ///   Looks up a localized string similar to When the bar is tall enough, a long name wraps instead of shrinking..
+        /// </summary>
+        internal static string SetAppNamesTwoLinesNote {
+            get {
+                return ResourceManager.GetString("SetAppNamesTwoLinesNote", resourceCulture);
+            }
+        }
+        
+        /// <summary>
+        ///   Looks up a localized string similar to Dividers.
+        /// </summary>
+        internal static string SetInfoLineDividers {
+            get {
+                return ResourceManager.GetString("SetInfoLineDividers", resourceCulture);
+            }
+        }
+        
+        /// <summary>
+        ///   Looks up a localized string similar to The | between the parts..
+        /// </summary>
+        internal static string SetInfoLineDividersNote {
+            get {
+                return ResourceManager.GetString("SetInfoLineDividersNote", resourceCulture);
+            }
+        }
+        
+        /// <summary>
+        ///   Looks up a localized string similar to Order.
+        /// </summary>
+        internal static string SetInfoLineOrder {
+            get {
+                return ResourceManager.GetString("SetInfoLineOrder", resourceCulture);
+            }
+        }
+        
+        /// <summary>
+        ///   Looks up a localized string similar to How the weather, time and date sit in the pill..
+        /// </summary>
+        internal static string SetInfoLineOrderNote {
+            get {
+                return ResourceManager.GetString("SetInfoLineOrderNote", resourceCulture);
+            }
+        }
+        
+        /// <summary>
         ///   Looks up a localized string similar to Lyrics: never look up for.
         /// </summary>
         internal static string SetLyricsExcluded {
@@ -8421,6 +8583,42 @@ namespace Machitan {
         
 
         /// <summary>
+        ///   Looks up a localized string similar to Circular profile picture.
+        /// </summary>
+        internal static string SetProfileCircular {
+            get {
+                return ResourceManager.GetString("SetProfileCircular", resourceCulture);
+            }
+        }
+        
+        /// <summary>
+        ///   Looks up a localized string similar to A circle instead of a rounded square..
+        /// </summary>
+        internal static string SetProfileCircularNote {
+            get {
+                return ResourceManager.GetString("SetProfileCircularNote", resourceCulture);
+            }
+        }
+        
+        /// <summary>
+        ///   Looks up a localized string similar to Join the profile picture to the greeting.
+        /// </summary>
+        internal static string SetProfileJoined {
+            get {
+                return ResourceManager.GetString("SetProfileJoined", resourceCulture);
+            }
+        }
+        
+        /// <summary>
+        ///   Looks up a localized string similar to One box instead of two. Off keeps the picture in its own box..
+        /// </summary>
+        internal static string SetProfileJoinedNote {
+            get {
+                return ResourceManager.GetString("SetProfileJoinedNote", resourceCulture);
+            }
+        }
+        
+        /// <summary>
 
         ///   Looks up a localized string similar to Search.
 
@@ -8546,6 +8744,24 @@ namespace Machitan {
 
         
 
+        /// <summary>
+        ///   Looks up a localized string similar to Segment gap.
+        /// </summary>
+        internal static string SetSegmentGap {
+            get {
+                return ResourceManager.GetString("SetSegmentGap", resourceCulture);
+            }
+        }
+        
+        /// <summary>
+        ///   Looks up a localized string similar to The space between the taskbar segments..
+        /// </summary>
+        internal static string SetSegmentGapNote {
+            get {
+                return ResourceManager.GetString("SetSegmentGapNote", resourceCulture);
+            }
+        }
+        
         /// <summary>
 
         ///   Looks up a localized string similar to Selected.

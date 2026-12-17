@@ -7,6 +7,7 @@ using System.Runtime.InteropServices;
 using System.Security;
 using System.Text;
 using System.Threading.Tasks;
+using System.Xml.Linq;
 using Machitan.Core;
 using Machitan.Interop;
 
@@ -21,13 +22,15 @@ namespace Machitan.Shell;
 /// with more rights than Machitan is in front, catches the same keys Machitan's own hook
 /// catches (a lone Win, Win+1..9 and the like), and hands them to Machitan, which does the rest.
 ///
-/// It starts through a Windows scheduled task ("Machitan\AdminKeys", run with the highest
-/// rights), made once when the option is turned on: Windows asks then (one prompt), and not
-/// again at each start. Turning the option off ends the helper and removes the task (Windows
-/// asks again). The task names this copy of Machitan.exe; another copy needs the option
-/// turned on again. The installer, which runs as administrator already, makes the task for
-/// the copy it installs with its ticked box (Machitan.exe --setup-adminkeys, see
-/// <see cref="SetUpForInstaller"/>): on after installing, without a prompt.
+/// For the installed copy in Program Files, it starts through a Windows scheduled task
+/// ("Machitan\AdminKeys", run with the highest rights), made once by the installer while
+/// Setup already has administrator rights: Windows asks in the installer and not again at
+/// each start. Program Files is the safety condition: a same-user process cannot replace
+/// the exe the task names. A dev or portable copy outside Program Files never gets that
+/// standing task; its helper is started with runas for the session, so Windows asks each
+/// time that copy starts. Turning the option off ends the helper and leaves an installed
+/// copy's task dormant; uninstall removes it. Machitan exiting ends the helper too, and a
+/// helper whose shell is gone ends itself, so it never outlives the session as an orphan.
 ///
 /// This side lives in the shell (UI thread): a message-only window the helper finds, tells
 /// itself to, and posts the caught keys to. The helper's side is <see cref="AdminKeysHelper"/>.
@@ -40,6 +43,12 @@ internal sealed class AdminKeys : IDisposable
     internal const string SetupArgument = "--setup-adminkeys";
     internal const string HostClass = "MachitanAdminKeysHost";
     internal const string HelperClass = "MachitanAdminKeysHelper";
+
+    /// <summary>
+    /// The standing task for the installed copy in Program Files. A task with this name is
+    /// kept only when it still names a protected Machitan.exe with exactly the helper
+    /// argument; anything else is legacy or unsafe and is removed or replaced.
+    /// </summary>
     internal const string TaskName = @"Machitan\AdminKeys";
 
     // Helper to shell (posted; a higher-rights process may post to a lower one).
@@ -84,8 +93,11 @@ internal sealed class AdminKeys : IDisposable
     /// <summary>True once the helper has said hello (and has not left).</summary>
     internal bool Connected => _helper != 0 && User32.IsWindow(_helper);
 
-    /// <summary>Makes the window the helper looks for, then starts the helper through its task. UI thread.</summary>
-    internal static AdminKeys? Start(KeyboardService keyboard, Action? onLoneWin)
+    /// <summary>
+    /// Makes the window the helper looks for, then starts the helper: through its task for
+    /// the installed copy, with runas for a dev or portable copy. UI thread.
+    /// </summary>
+    internal static AdminKeys? Start(KeyboardService keyboard, Action? onLoneWin, bool launchHelper = true)
     {
         Current?.Dispose();
         var keys = new AdminKeys(keyboard, onLoneWin);
@@ -95,7 +107,11 @@ internal sealed class AdminKeys : IDisposable
         }
 
         Current = keys;
-        _ = RunTaskAsync();
+        if (launchHelper)
+        {
+            _ = LaunchHelperAsync();
+        }
+
         return keys;
     }
 
@@ -144,19 +160,91 @@ internal sealed class AdminKeys : IDisposable
         return Connected && SendToHelper(DataForeground, ReadOnlySpan<byte>.Empty, 300) == 1;
     }
 
-    // ---------------------------------------------------------------- the scheduled task
+    // ---------------------------------------------------------------- launching the helper
+
+    /// <summary>True when this copy is in Program Files, where a standing task may name it.</summary>
+    internal static bool IsProtectedCurrentCopy => IsProtectedPath(Environment.ProcessPath);
 
     /// <summary>
-    /// Makes (or remakes) the task for this copy of Machitan.exe. Windows asks first, unless
-    /// <paramref name="askWindows"/> is false (the installer: already administrator). True
-    /// when it was made.
+    /// Starts the helper. The installed copy uses its scheduled task and does not ask
+    /// again; if that task is missing or no longer names this protected copy exactly,
+    /// Windows asks once to make it again. A dev or portable copy is started with runas
+    /// for this session and never gets a standing task. True when the helper was started;
+    /// false when Windows was answered no or the helper could not start.
     /// </summary>
-    internal static async Task<bool> RegisterTaskAsync(bool askWindows = true)
+    internal static async Task<bool> LaunchHelperAsync()
     {
         string? exe = Environment.ProcessPath;
-        if (exe is null)
+        if (string.IsNullOrEmpty(exe))
+        {
+            Log.Warn("Admin keys: Machitan's own path is not known; the helper was not started.");
+            return false;
+        }
+
+        if (IsProtectedPath(exe))
+        {
+            if (await HasValidTaskAsync(exe))
+            {
+                return await RunTaskAsync();
+            }
+
+            Log.Warn("Admin keys: the installed copy's task is missing or does not name this copy safely; asking Windows once to make it.");
+            return await RegisterTaskAsync(askWindows: true) && await RunTaskAsync();
+        }
+
+        int code = await Task.Run(() =>
+        {
+            try
+            {
+                var start = new ProcessStartInfo(exe)
+                {
+                    UseShellExecute = true,
+                    Verb = "runas",
+                    WindowStyle = ProcessWindowStyle.Hidden,
+                };
+                start.ArgumentList.Add(Argument);
+                using Process? process = Process.Start(start);
+                return process is null ? -1 : 0;
+            }
+            catch (Win32Exception ex) when (ex.NativeErrorCode == ErrorCancelled)
+            {
+                return ErrorCancelled;
+            }
+            catch (Exception ex)
+            {
+                Log.Error("Admin keys: the helper could not be started.", ex);
+                return -1;
+            }
+        });
+        if (code == 0)
+        {
+            Log.Info("Admin keys: the helper was started elevated for this session (" + ShownPath(exe) + " " + Argument + ").");
+            return true;
+        }
+
+        Log.Warn(code == ErrorCancelled
+            ? "Admin keys: not turned on (Windows' question was answered no)."
+            : "Admin keys: the helper did not start (Windows ended the start with " + code + ").");
+        return false;
+    }
+
+    /// <summary>
+    /// Makes (or remakes) the task for this copy of Machitan.exe. Only a copy in Program
+    /// Files may have one. Windows asks first, unless <paramref name="askWindows"/> is
+    /// false (the installer: already administrator). True when it was made.
+    /// </summary>
+    private static async Task<bool> RegisterTaskAsync(bool askWindows)
+    {
+        string? exe = Environment.ProcessPath;
+        if (string.IsNullOrEmpty(exe))
         {
             Log.Warn("Admin keys: Machitan's own path is not known; the task was not made.");
+            return false;
+        }
+
+        if (!IsProtectedPath(exe))
+        {
+            Log.Warn("Admin keys: this copy is not in Program Files, so no standing task was made for it.");
             return false;
         }
 
@@ -167,16 +255,11 @@ internal sealed class AdminKeys : IDisposable
         try
         {
             Directory.CreateDirectory(folder);
-            File.WriteAllText(xmlPath, TaskXml(exe, Argument,
-                "Machitan: its keyboard shortcuts while an app running as administrator is in front. Started by Machitan; removed when the option is turned off."), Encoding.Unicode);
+            File.WriteAllText(xmlPath, TaskXml(exe), Encoding.Unicode);
             int code = await RunSchtasksAsync("/create /tn \"" + TaskName + "\" /xml \"" + xmlPath + "\" /f", elevated: askWindows);
             if (code == 0)
             {
-                string profile = Environment.GetFolderPath(Environment.SpecialFolder.UserProfile);
-                string shownExe = profile.Length > 0 && exe.StartsWith(profile, StringComparison.OrdinalIgnoreCase)
-                    ? "~" + exe[profile.Length..]
-                    : exe;
-                Log.Info("Admin keys: the task was made (it starts " + shownExe + " " + Argument + ").");
+                Log.Info("Admin keys: the task was made (it starts " + ShownPath(exe) + " " + Argument + ").");
                 return true;
             }
 
@@ -205,11 +288,11 @@ internal sealed class AdminKeys : IDisposable
 
     /// <summary>
     /// Machitan.exe --setup-adminkeys: run by the installer (as administrator, with the user's
-    /// settings) when its "shortcuts in apps running as administrator" box is ticked. Makes the
-    /// task for this copy, with no prompt, and turns the option on for it. Leaves everything
-    /// as it is when the option was turned off in Settings (so an update does not turn it on
-    /// again), or when settings.json exists but cannot be read (it is never written over then).
-    /// No UI. Returns 0, or 1 when the task could not be made.
+    /// settings) when its "shortcuts in apps running as administrator" box is ticked. Makes
+    /// the task for the installed copy, with no further prompt, and turns the option on for
+    /// it. Leaves everything as it is when the option was turned off in Settings (so an
+    /// update does not turn it on again), or when settings.json exists but cannot be read
+    /// (it is never written over then). No UI. Returns 0, or 1 when the task could not be made.
     /// </summary>
     internal static int SetUpForInstaller()
     {
@@ -229,7 +312,8 @@ internal sealed class AdminKeys : IDisposable
         }
 
         string? exe = Environment.ProcessPath;
-        if (exe is null || !RegisterTaskAsync(askWindows: false).GetAwaiter().GetResult())
+        if (string.IsNullOrEmpty(exe) || !IsProtectedPath(exe)
+            || !RegisterTaskAsync(askWindows: false).GetAwaiter().GetResult())
         {
             Log.Warn("Admin keys (installer): the task was not made; the option stays as it was.");
             return 1;
@@ -247,31 +331,302 @@ internal sealed class AdminKeys : IDisposable
         return 0;
     }
 
-    /// <summary>Removes the task (Windows asks first). True when it is gone.</summary>
-    internal static async Task<bool> RemoveTaskAsync()
+    /// <summary>Starts the helper through its task (no prompt: the task already has the rights).</summary>
+    private static async Task<bool> RunTaskAsync()
     {
-        int code = await RunSchtasksAsync("/delete /tn \"" + TaskName + "\" /f", elevated: true);
+        int code = await RunSchtasksAsync("/run /tn \"" + TaskName + "\"", elevated: false);
         if (code == 0)
         {
-            Log.Info("Admin keys: the task was removed.");
+            Log.Info("Admin keys: the helper was started through its task.");
             return true;
         }
 
-        Log.Warn("Admin keys: the task was not removed (schtasks ended with " + code + "); it stays unused.");
+        Log.Warn("Admin keys: the helper's task did not start (schtasks ended with " + code + "); turn the option off and on again in Settings > Shortcuts.");
         return false;
     }
 
-    /// <summary>Starts the helper through its task (no prompt: the task already has the rights).</summary>
-    private static async Task RunTaskAsync()
+    /// <summary>
+    /// True when the existing task is exactly the safe installed-copy task: this user,
+    /// interactive, highest rights, no trigger, enabled on demand, and one action naming
+    /// a Machitan.exe in Program Files with only the helper argument. Used by migration,
+    /// which must preserve that task and remove every other task with this name.
+    /// </summary>
+    internal static async Task<bool> HasValidProtectedTaskAsync()
     {
-        int code = await RunSchtasksAsync("/run /tn \"" + TaskName + "\"", elevated: false);
-        if (code != 0)
+        string? xml = await QueryTaskXmlAsync();
+        return xml is not null && IsValidTaskXml(xml, expectedExe: null);
+    }
+
+    /// <summary>True when the existing task is the safe task for this exact copy.</summary>
+    private static async Task<bool> HasValidTaskAsync(string exe)
+    {
+        string? xml = await QueryTaskXmlAsync();
+        return xml is not null && IsValidTaskXml(xml, exe);
+    }
+
+    /// <summary>The task's XML from schtasks, or null when there is no readable task.</summary>
+    private static Task<string?> QueryTaskXmlAsync()
+    {
+        return Task.Run<string?>(() =>
         {
-            Log.Warn("Admin keys: the helper's task did not start (schtasks ended with " + code + "); turn the option off and on again in Settings > Shortcuts.");
+            try
+            {
+                var start = new ProcessStartInfo(
+                    Path.Combine(Environment.SystemDirectory, "schtasks.exe"),
+                    "/query /tn \"" + TaskName + "\" /xml")
+                {
+                    UseShellExecute = false,
+                    CreateNoWindow = true,
+                    WindowStyle = ProcessWindowStyle.Hidden,
+                    RedirectStandardOutput = true,
+                };
+                using Process? process = Process.Start(start);
+                if (process is null)
+                {
+                    return null;
+                }
+
+                using var output = new MemoryStream();
+                Task read = process.StandardOutput.BaseStream.CopyToAsync(output);
+                if (!process.WaitForExit(60000))
+                {
+                    try
+                    {
+                        process.Kill();
+                    }
+                    catch (Exception)
+                    {
+                        // The query is already being abandoned; the log below is enough.
+                    }
+
+                    Log.Warn("Admin keys: reading the task took too long; it was not trusted.");
+                    return null;
+                }
+
+                read.GetAwaiter().GetResult();
+                if (process.ExitCode != 0)
+                {
+                    return null;
+                }
+
+                string xml = DecodeTaskXml(output.ToArray());
+                int first = xml.IndexOf('<');
+                return first >= 0 ? xml[first..] : null;
+            }
+            catch (Exception ex)
+            {
+                Log.Warn("Admin keys: the task could not be read; it was not trusted.", ex);
+                return null;
+            }
+        });
+    }
+
+    /// <summary>schtasks may write the XML as UTF-16 or as plain console text; accept both.</summary>
+    private static string DecodeTaskXml(byte[] bytes)
+    {
+        if (bytes.Length >= 2 && bytes[0] == 0xFF && bytes[1] == 0xFE)
+        {
+            return Encoding.Unicode.GetString(bytes);
+        }
+
+        if (bytes.Length >= 2 && bytes[0] == 0xFE && bytes[1] == 0xFF)
+        {
+            return Encoding.BigEndianUnicode.GetString(bytes);
+        }
+
+        if (bytes.Length >= 4 && bytes[1] == 0 && bytes[3] == 0)
+        {
+            return Encoding.Unicode.GetString(bytes);
+        }
+
+        return Encoding.UTF8.GetString(bytes);
+    }
+
+    private static bool IsValidTaskXml(string xml, string? expectedExe)
+    {
+        try
+        {
+            XDocument document = XDocument.Parse(xml);
+            XElement? root = document.Root;
+            if (root is null)
+            {
+                return false;
+            }
+
+            XNamespace ns = root.Name.Namespace;
+            XElement? principal = root.Element(ns + "Principals")?.Element(ns + "Principal");
+            if (principal is null)
+            {
+                return false;
+            }
+
+            string userId = principal.Element(ns + "UserId")?.Value.Trim() ?? string.Empty;
+            string? sid = System.Security.Principal.WindowsIdentity.GetCurrent().User?.Value;
+            bool sameUser = string.Equals(userId, sid, StringComparison.OrdinalIgnoreCase)
+                || string.Equals(userId, Environment.UserName, StringComparison.OrdinalIgnoreCase)
+                || string.Equals(userId, Environment.UserDomainName + "\\" + Environment.UserName, StringComparison.OrdinalIgnoreCase);
+            if (!sameUser
+                || !string.Equals(principal.Element(ns + "LogonType")?.Value.Trim(), "InteractiveToken", StringComparison.Ordinal)
+                || !string.Equals(principal.Element(ns + "RunLevel")?.Value.Trim(), "HighestAvailable", StringComparison.Ordinal))
+            {
+                return false;
+            }
+
+            XElement? settings = root.Element(ns + "Settings");
+            if (settings is not null
+                && (!IsTrueOrAbsent(settings.Element(ns + "Enabled")?.Value)
+                    || !IsTrueOrAbsent(settings.Element(ns + "AllowStartOnDemand")?.Value)))
+            {
+                return false;
+            }
+
+            XElement? triggers = root.Element(ns + "Triggers");
+            if (triggers is not null)
+            {
+                foreach (XElement _ in triggers.Elements())
+                {
+                    return false;
+                }
+            }
+
+            XElement? actions = root.Element(ns + "Actions");
+            if (actions is null)
+            {
+                return false;
+            }
+
+            XElement? exec = null;
+            foreach (XElement candidate in actions.Elements(ns + "Exec"))
+            {
+                if (exec is not null)
+                {
+                    return false;
+                }
+
+                exec = candidate;
+            }
+
+            if (exec is null
+                || !string.Equals(exec.Element(ns + "Arguments")?.Value.Trim(), Argument, StringComparison.Ordinal))
+            {
+                return false;
+            }
+
+            string command = NormalizePath(exec.Element(ns + "Command")?.Value);
+            string workingDirectory = NormalizePath(exec.Element(ns + "WorkingDirectory")?.Value);
+            if (workingDirectory.Length > 0
+                && !string.Equals(workingDirectory, Path.GetDirectoryName(command), StringComparison.OrdinalIgnoreCase))
+            {
+                return false;
+            }
+
+            return expectedExe is not null
+                ? string.Equals(command, NormalizePath(expectedExe), StringComparison.OrdinalIgnoreCase)
+                : IsProtectedPath(command)
+                    && string.Equals(Path.GetFileName(command), "Machitan.exe", StringComparison.OrdinalIgnoreCase);
+        }
+        catch (Exception)
+        {
+            return false;
         }
     }
 
-    private const int ErrorCancelled = 1223;
+    private static bool IsTrueOrAbsent(string? value)
+    {
+        return string.IsNullOrWhiteSpace(value)
+            || string.Equals(value.Trim(), "true", StringComparison.OrdinalIgnoreCase);
+    }
+
+    private static string NormalizePath(string? path)
+    {
+        if (string.IsNullOrWhiteSpace(path))
+        {
+            return string.Empty;
+        }
+
+        string trimmed = Environment.ExpandEnvironmentVariables(path.Trim().Trim('"'));
+        try
+        {
+            return Path.GetFullPath(trimmed);
+        }
+        catch (Exception)
+        {
+            return trimmed;
+        }
+    }
+
+    private static bool IsProtectedPath(string? path)
+    {
+        if (string.IsNullOrEmpty(path))
+        {
+            return false;
+        }
+
+        string full = NormalizePath(path);
+        foreach (Environment.SpecialFolder folder in new[]
+        {
+            Environment.SpecialFolder.ProgramFiles,
+            Environment.SpecialFolder.ProgramFilesX86,
+        })
+        {
+            string root = Environment.GetFolderPath(folder);
+            if (root.Length > 0
+                && full.StartsWith(root.TrimEnd('\\') + "\\", StringComparison.OrdinalIgnoreCase))
+            {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    private static string ShownPath(string exe)
+    {
+        string profile = Environment.GetFolderPath(Environment.SpecialFolder.UserProfile);
+        return profile.Length > 0 && exe.StartsWith(profile, StringComparison.OrdinalIgnoreCase)
+            ? "~" + exe[profile.Length..]
+            : exe;
+    }
+
+    /// <summary>The task: no trigger (Machitan starts it), this user, the highest rights, no time limit.</summary>
+    private static string TaskXml(string exe)
+    {
+        string user = System.Security.Principal.WindowsIdentity.GetCurrent().User?.Value ?? string.Empty;
+        return "<?xml version=\"1.0\" encoding=\"UTF-16\"?>\r\n"
+            + "<Task version=\"1.2\" xmlns=\"http://schemas.microsoft.com/windows/2004/02/mit/task\">\r\n"
+            + "  <RegistrationInfo>\r\n"
+            + "    <Description>Machitan: its keyboard shortcuts while an app running as administrator is in front. Started by Machitan; removed on uninstall.</Description>\r\n"
+            + "  </RegistrationInfo>\r\n"
+            + "  <Principals>\r\n"
+            + "    <Principal id=\"Author\">\r\n"
+            + "      <UserId>" + SecurityElement.Escape(user) + "</UserId>\r\n"
+            + "      <LogonType>InteractiveToken</LogonType>\r\n"
+            + "      <RunLevel>HighestAvailable</RunLevel>\r\n"
+            + "    </Principal>\r\n"
+            + "  </Principals>\r\n"
+            + "  <Settings>\r\n"
+            + "    <MultipleInstancesPolicy>IgnoreNew</MultipleInstancesPolicy>\r\n"
+            + "    <DisallowStartIfOnBatteries>false</DisallowStartIfOnBatteries>\r\n"
+            + "    <StopIfGoingOnBatteries>false</StopIfGoingOnBatteries>\r\n"
+            + "    <AllowHardTerminate>true</AllowHardTerminate>\r\n"
+            + "    <StartWhenAvailable>false</StartWhenAvailable>\r\n"
+            + "    <AllowStartOnDemand>true</AllowStartOnDemand>\r\n"
+            + "    <Enabled>true</Enabled>\r\n"
+            + "    <Hidden>false</Hidden>\r\n"
+            + "    <ExecutionTimeLimit>PT0S</ExecutionTimeLimit>\r\n"
+            + "    <Priority>4</Priority>\r\n"
+            + "  </Settings>\r\n"
+            + "  <Actions Context=\"Author\">\r\n"
+            + "    <Exec>\r\n"
+            + "      <Command>" + SecurityElement.Escape(exe) + "</Command>\r\n"
+            + "      <Arguments>" + Argument + "</Arguments>\r\n"
+            + "    </Exec>\r\n"
+            + "  </Actions>\r\n"
+            + "</Task>\r\n";
+    }
+
+    /// <summary>1223 = the user answered no to Windows' question (ERROR_CANCELLED).</summary>
+    internal const int ErrorCancelled = 1223;
 
     internal static Task<int> RunSchtasksAsync(string arguments, bool elevated, string tag = "Admin keys")
     {
@@ -313,43 +668,6 @@ internal sealed class AdminKeys : IDisposable
                 return -1;
             }
         });
-    }
-
-    /// <summary>The task: no trigger (Machitan starts it), this user, the highest rights, no time limit.</summary>
-    internal static string TaskXml(string exe, string argument, string description)
-    {
-        string user = System.Security.Principal.WindowsIdentity.GetCurrent().User?.Value ?? string.Empty;
-        return "<?xml version=\"1.0\" encoding=\"UTF-16\"?>\r\n"
-            + "<Task version=\"1.2\" xmlns=\"http://schemas.microsoft.com/windows/2004/02/mit/task\">\r\n"
-            + "  <RegistrationInfo>\r\n"
-            + "    <Description>" + SecurityElement.Escape(description) + "</Description>\r\n"
-            + "  </RegistrationInfo>\r\n"
-            + "  <Principals>\r\n"
-            + "    <Principal id=\"Author\">\r\n"
-            + "      <UserId>" + SecurityElement.Escape(user) + "</UserId>\r\n"
-            + "      <LogonType>InteractiveToken</LogonType>\r\n"
-            + "      <RunLevel>HighestAvailable</RunLevel>\r\n"
-            + "    </Principal>\r\n"
-            + "  </Principals>\r\n"
-            + "  <Settings>\r\n"
-            + "    <MultipleInstancesPolicy>IgnoreNew</MultipleInstancesPolicy>\r\n"
-            + "    <DisallowStartIfOnBatteries>false</DisallowStartIfOnBatteries>\r\n"
-            + "    <StopIfGoingOnBatteries>false</StopIfGoingOnBatteries>\r\n"
-            + "    <AllowHardTerminate>true</AllowHardTerminate>\r\n"
-            + "    <StartWhenAvailable>false</StartWhenAvailable>\r\n"
-            + "    <AllowStartOnDemand>true</AllowStartOnDemand>\r\n"
-            + "    <Enabled>true</Enabled>\r\n"
-            + "    <Hidden>false</Hidden>\r\n"
-            + "    <ExecutionTimeLimit>PT0S</ExecutionTimeLimit>\r\n"
-            + "    <Priority>4</Priority>\r\n"
-            + "  </Settings>\r\n"
-            + "  <Actions Context=\"Author\">\r\n"
-            + "    <Exec>\r\n"
-            + "      <Command>" + SecurityElement.Escape(exe) + "</Command>\r\n"
-            + "      <Arguments>" + SecurityElement.Escape(argument) + "</Arguments>\r\n"
-            + "    </Exec>\r\n"
-            + "  </Actions>\r\n"
-            + "</Task>\r\n";
     }
 
     // ---------------------------------------------------------------- the window the helper talks to

@@ -218,7 +218,7 @@ internal class ClockWidget : WidgetView
         return turn;
     }
 
-    private static Color AccentColor()
+    private protected static Color AccentColor()
     {
         return Application.Current.Resources.TryGetValue("SystemAccentColor", out object? value) && value is Color color
             ? color
@@ -299,6 +299,11 @@ internal sealed class ClockCalendarWidget : ClockWidget
 
     private CalendarView? _calendar;
     private Viewbox? _fit;
+    private Grid? _weekStrip;
+    private Button? _expand;
+    private TextBlock? _expandText;
+    private TextBlock? _weather;
+    private bool _expanded;
 
     internal ClockCalendarWidget(ShellHost host, WidgetItem item)
         : base(host, item)
@@ -323,12 +328,54 @@ internal sealed class ClockCalendarWidget : ClockWidget
         };
 
         StackPanel clock = MakeClock();
+
+        // The week row is the calendar collapsed, as in the Win+N flyout;
+        // Expand swaps it for the month.
+        _weekStrip = MakeWeekStrip();
+        _expandText = new TextBlock { FontSize = 13, VerticalAlignment = VerticalAlignment.Center };
+        _expand = new Button
+        {
+            Content = _expandText,
+            Height = 32,
+            Padding = new Thickness(12, 0, 12, 0),
+            CornerRadius = new CornerRadius(8),
+            HorizontalAlignment = HorizontalAlignment.Right,
+        };
+        _expand.Click += (_, _) => SetExpanded(!_expanded);
+
+        // Weather on the right of the clock pane, when a fresh reading exists.
+        _weather = new TextBlock
+        {
+            FontSize = 20,
+            FontWeight = FontWeights.SemiLight,
+            HorizontalAlignment = HorizontalAlignment.Right,
+            VerticalAlignment = VerticalAlignment.Center,
+        };
+        var clockRow = new Grid { ColumnSpacing = 8 };
+        clockRow.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+        clockRow.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+        clockRow.Children.Add(clock);
+        Grid.SetColumn(_weather, 1);
+        clockRow.Children.Add(_weather);
+
+        var agendaView = new AgendaView(() => DateTime.Today);
+
         var panel = new Grid { RowSpacing = 8 };
         panel.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
+        panel.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
+        panel.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
         panel.RowDefinitions.Add(new RowDefinition { Height = new GridLength(1, GridUnitType.Star) });
-        panel.Children.Add(clock);
-        Grid.SetRow(_fit, 1);
-        panel.Children.Add(_fit);
+        panel.Children.Add(clockRow);
+        Grid.SetRow(_expand, 1);
+        panel.Children.Add(_expand);
+        Grid.SetRow(agendaView.Root, 2);
+        panel.Children.Add(agendaView.Root);
+        var calendarArea = new Grid();
+        calendarArea.Children.Add(_weekStrip);
+        calendarArea.Children.Add(_fit);
+        Grid.SetRow(calendarArea, 3);
+        panel.Children.Add(calendarArea);
+        SetExpanded(false);
         OnOptionsApplied();
         return panel;
     }
@@ -348,6 +395,7 @@ internal sealed class ClockCalendarWidget : ClockWidget
         {
             Width = CalendarWidthDip,
             DayOfWeekFormat = CalendarDayNames.Format,
+            FirstDayOfWeek = Windows.Globalization.DayOfWeek.Monday,
             SelectionMode = CalendarViewSelectionMode.None,
             IsTodayHighlighted = true,
             IsOutOfScopeEnabled = true,
@@ -361,6 +409,113 @@ internal sealed class ClockCalendarWidget : ClockWidget
         return calendar;
     }
 
+    internal override void SetShown(bool shown)
+    {
+        base.SetShown(shown);
+        if (shown)
+        {
+            Host.Weather.Changed += UpdateWeather;
+            Host.Weather.SetWanted(this, true);
+            UpdateWeather();
+        }
+        else
+        {
+            Host.Weather.Changed -= UpdateWeather;
+            Host.Weather.SetWanted(this, false);
+        }
+    }
+
+    private void UpdateWeather()
+    {
+        if (_weather is null)
+        {
+            return;
+        }
+
+        WeatherReading? reading = Host.Weather.Current;
+        _weather.Text = reading is not null && reading.IsFresh
+            ? reading.Symbol + " " + Math.Round(reading.TemperatureC).ToString(CultureInfo.CurrentCulture) + " \u00B0C"
+            : string.Empty;
+    }
+
+    private void SetExpanded(bool expanded)
+    {
+        _expanded = expanded;
+        if (_fit is not null)
+        {
+            _fit.Visibility = expanded ? Visibility.Visible : Visibility.Collapsed;
+        }
+
+        if (_weekStrip is not null)
+        {
+            _weekStrip.Visibility = expanded ? Visibility.Collapsed : Visibility.Visible;
+        }
+
+        if (_expandText is not null)
+        {
+            _expandText.Text = expanded ? Strings.CalCollapse : Strings.CalExpand;
+        }
+
+        if (_expand is not null)
+        {
+            string name = expanded ? Strings.CalHide : Strings.CalShow;
+            AutomationProperties.SetName(_expand, name);
+            ToolTipService.SetToolTip(_expand, name);
+        }
+    }
+
+    /// <summary>The current week, Monday first; today circled in the accent.</summary>
+    private Grid MakeWeekStrip()
+    {
+        var strip = new Grid { Height = 64, Padding = new Thickness(8, 6, 8, 6) };
+        for (int i = 0; i < 7; i++)
+        {
+            strip.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+        }
+
+        DateTime today = DateTime.Today;
+        DateTime monday = today.AddDays(-(((int)today.DayOfWeek + 6) % 7));
+        Color accent = AccentColor();
+        for (int i = 0; i < 7; i++)
+        {
+            DateTime day = monday.AddDays(i);
+            bool isToday = day == today;
+            var letter = new TextBlock
+            {
+                Text = day.ToString("ddd", CultureInfo.CurrentCulture).Substring(0, 1),
+                FontSize = 11,
+                Opacity = 0.65,
+                HorizontalAlignment = HorizontalAlignment.Center,
+            };
+            var number = new TextBlock
+            {
+                Text = day.Day.ToString(CultureInfo.CurrentCulture),
+                FontSize = 15,
+                FontWeight = isToday ? FontWeights.SemiBold : FontWeights.Normal,
+                HorizontalAlignment = HorizontalAlignment.Center,
+                VerticalAlignment = VerticalAlignment.Center,
+            };
+            var circle = new Border
+            {
+                Width = 36,
+                Height = 36,
+                CornerRadius = new CornerRadius(18),
+                HorizontalAlignment = HorizontalAlignment.Center,
+                Background = isToday
+                    ? new SolidColorBrush(ColorHelper.FromArgb(0x59, accent.R, accent.G, accent.B))
+                    : new SolidColorBrush(Colors.Transparent),
+                Child = number,
+            };
+            var cell = new StackPanel { Spacing = 2, HorizontalAlignment = HorizontalAlignment.Center };
+            cell.Children.Add(letter);
+            cell.Children.Add(circle);
+            Grid.SetColumn(cell, i);
+            strip.Children.Add(cell);
+        }
+
+        return strip;
+    }
+
     private protected override void OnNewDay(DateTime today)
     {
         // CalendarView marks today when it builds a month; moving the display date
@@ -372,6 +527,15 @@ internal sealed class ClockCalendarWidget : ClockWidget
             _calendar = MakeCalendar();
             _calendar.SetDisplayDate(new DateTimeOffset(today));
             _fit.Child = _calendar;
+        }
+
+        if (_weekStrip is not null && _weekStrip.Parent is Grid area)
+        {
+            Grid fresh = MakeWeekStrip();
+            fresh.Visibility = _weekStrip.Visibility;
+            area.Children.Remove(_weekStrip);
+            area.Children.Insert(0, fresh);
+            _weekStrip = fresh;
         }
     }
 }

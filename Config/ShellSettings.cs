@@ -89,6 +89,17 @@ public enum SearchPlace
     AfterApps = 2,
 }
 
+/// <summary>The order of the info line's parts (Settings > Widgets).</summary>
+public enum InfoLineOrder
+{
+    WeatherTimeDate = 0,
+    WeatherDateTime = 1,
+    TimeWeatherDate = 2,
+    TimeDateWeather = 3,
+    DateWeatherTime = 4,
+    DateTimeWeather = 5,
+}
+
 public enum ScreenCorner
 {
     TopLeft = 0,
@@ -214,6 +225,12 @@ public sealed record ShellSettings
 
     public int BarSize { get; set; } = 64;
 
+    public const int MinSegmentGap = 0;
+    public const int MaxSegmentGap = 32;
+
+    /// <summary>The see-through gap between the bar's segments, in DIP (Settings > Taskbar). Default 8.</summary>
+    public int SegmentGap { get; set; } = 8;
+
     public int IconSize { get; set; } = 24;
 
     public double Opacity { get; set; } = 0.9;
@@ -233,6 +250,12 @@ public sealed record ShellSettings
 
     /// <summary>App dock variant: each app's name beside its icon (custom mode, Settings).</summary>
     public bool DockLabels { get; set; }
+
+    /// <summary>With labels on, only the focused app keeps its name; the rest are icons only.</summary>
+    public bool DockLabelsFocusedOnly { get; set; }
+
+    /// <summary>App names may wrap over two lines when the bar is tall enough. On by default.</summary>
+    public bool DockLabelsTwoLines { get; set; } = true;
 
     /// <summary>The Start bubble is on the bar (custom mode can remove it).</summary>
     public bool ShowStartOnBar { get; set; } = true;
@@ -270,6 +293,12 @@ public sealed record ShellSettings
     public bool InfoLineShowSeconds { get; set; }
 
     public bool InfoLineShowWeather { get; set; } = true;
+
+    /// <summary>The order the info line's parts sit in. Weather, time, date by default.</summary>
+    public InfoLineOrder InfoLineOrder { get; set; } = InfoLineOrder.WeatherTimeDate;
+
+    /// <summary>The | dividers between the info line's parts. On by default.</summary>
+    public bool InfoLineDividers { get; set; } = true;
 
     public ScreenCorner InfoLineCorner { get; set; } = ScreenCorner.TopLeft;
 
@@ -623,6 +652,27 @@ public sealed record ShellSettings
     /// <summary>Start's Most used list is folded away (set from Start itself).</summary>
     public bool StartMostUsedCollapsed { get; set; }
 
+    /// <summary>The profile picture joins the greeting box as one piece instead of its own box. Off by default.</summary>
+    public bool StartProfileJoined { get; set; }
+
+    /// <summary>The profile picture is a circle instead of a rounded square. Off by default.</summary>
+    public bool StartProfileCircular { get; set; }
+
+    public const int MinStartColumnWidth = 200;
+    public const int MaxStartColumnWidth = 720;
+
+    /// <summary>The Start menu's left column (search over Pinned) width in DIP, set by dragging a segment edge.</summary>
+    public int StartLeftWidth { get; set; } = 376;
+
+    /// <summary>The Start menu's All apps column width in DIP, set by dragging a segment edge.</summary>
+    public int StartAppsWidth { get; set; } = 276;
+
+    /// <summary>The Start profile picture box width in DIP, set by dragging its edge. Height stays the strip's.</summary>
+    public int StartAvatarWidth { get; set; } = 56;
+
+    /// <summary>The Start menu height in DIP, set by dragging the Pinned or All apps top edge.</summary>
+    public int StartMenuHeight { get; set; } = 480;
+
     /// <summary>Shows the unfinished features (the Desktop page: Machitan's own desktop replacing Explorer). Off by default.</summary>
     public bool ShowExperimental { get; set; }
 
@@ -735,6 +785,12 @@ public sealed record ShellSettings
         DynalandDisplay = NormalizeDisplaySetting(DynalandDisplay);
         IndicatorDisplay = NormalizeDisplaySetting(IndicatorDisplay);
         BarSize = Math.Clamp(BarSize, MinBarSize, MaxBarSize);
+        SegmentGap = Math.Clamp(SegmentGap, MinSegmentGap, MaxSegmentGap);
+        StartLeftWidth = Math.Clamp(StartLeftWidth, MinStartColumnWidth, MaxStartColumnWidth);
+        StartAppsWidth = Math.Clamp(StartAppsWidth, MinStartColumnWidth, MaxStartColumnWidth);
+        StartAvatarWidth = Math.Clamp(StartAvatarWidth, 40, 120);
+        StartMenuHeight = Math.Clamp(StartMenuHeight, 300, 1200);
+        WheelScrollStep = Math.Clamp(WheelScrollStep, MinWheelScrollStep, MaxWheelScrollStep);
         IconSize = Math.Clamp(IconSize, MinIconSize, MaxIconSize);
 
         if (double.IsNaN(Opacity) || double.IsInfinity(Opacity))
@@ -798,6 +854,11 @@ public sealed record ShellSettings
         if (!Enum.IsDefined(SearchPlace))
         {
             SearchPlace = SearchPlace.WithStart;
+        }
+
+        if (!Enum.IsDefined(InfoLineOrder))
+        {
+            InfoLineOrder = InfoLineOrder.WeatherTimeDate;
         }
 
         if (!Enum.IsDefined(InfoLineCorner))

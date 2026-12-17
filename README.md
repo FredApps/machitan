@@ -29,7 +29,7 @@ Download the latest release from the [releases page](https://github.com/mujairki
 
 Both install for all users in `C:\Program Files\Machitan`, ask for administrator rights once, add Machitan to the Start menu, close a running Machitan cleanly first, and can start it at the end.
 
-To uninstall, use Windows Settings, Apps. Uninstalling also removes Machitan's Run at startup entry and the `Machitan\AdminKeys` task. Your settings in `%AppData%\Machitan` stay.
+To uninstall, use Windows Settings, Apps. Uninstalling also removes Machitan's Run at startup entry, the `Machitan\AdminKeys` task, and any old `Machitan\DesktopShell` task from an earlier build. Your settings in `%AppData%\Machitan` stay.
 
 ## What it does
 
@@ -71,7 +71,7 @@ A sidebar at the right or left edge of the screen holds the widgets you add: a c
 
 A lone Win key opens Machitan's Start. Win+1 to Win+9 and Win+0 open the apps in the bar's order. Win+N opens the calendar. Win+A opens volume and brightness. Win+` opens the window switcher. Settings, Shortcuts shows each shortcut's state.
 
-Shortcuts in apps running as administrator is off by default. Turning it on makes a Windows scheduled task, `Machitan\AdminKeys`, which starts `Machitan.exe --adminkeys` as administrator. Windows asks once. Turning it off removes the task.
+Shortcuts in apps running as administrator is set up by the installer, whose ticked box makes the `Machitan\AdminKeys` scheduled task for the installed copy in Program Files. Windows asks in the installer and not again when Machitan starts. Turning it off ends the helper and leaves that task dormant; uninstall removes it. A dev or portable copy outside Program Files never gets a standing task: turning it on there starts `Machitan.exe --adminkeys` as administrator for that session, and Windows asks each time that copy starts.
 
 ### Hover previews
 

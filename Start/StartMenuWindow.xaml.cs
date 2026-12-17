@@ -34,7 +34,8 @@ namespace Machitan.Start;
 
 /// <summary>
 /// The Start menu: separate floating boxes on a see-through window, 480 DIP tall.
-/// Top: the user's box: picture and a greeting with the first name (opens Windows' account
+/// Top: the picture's own box (a full rounded square), then the user's box: a greeting
+/// with the first name (opens Windows' account
 /// settings), the folder buttons chosen in Settings, and the power button (its menu, with
 /// icons, holds Lock, the entries chosen in Settings that this PC offers, and always Exit
 /// Machitan).
@@ -89,12 +90,14 @@ public sealed partial class StartMenuWindow : Window
     private const int MostUsedCount = 5;
     private const int CategoryNameMax = 40;
 
-    // Opening and closing (Visuals/Motion.cs): Start rises from the bar's side and fades in,
-    // and sinks back and fades out, as Windows' Start does.
-    private const float OpenFromDip = 40;
-    private const int OpenMs = 250;
-    private const float CloseToDip = 24;
-    private const int CloseMs = 150;
+    // Opening and closing (Visuals/Motion.cs), timed like Windows 11's own Start: a small
+    // rise from the bar's side while fading in over 300 ms (the fade rides the decelerate
+    // curve, so it is front-loaded and the panel is there at once), and a quicker sink
+    // and fade out over 200 ms.
+    private const float OpenFromDip = 20;
+    private const int OpenMs = 300;
+    private const float CloseToDip = 20;
+    private const int CloseMs = 200;
 
     private static readonly string UnpinGlyph = ((char)0xE77A).ToString();
     private static readonly string MoreGlyph = ((char)0xE712).ToString();
@@ -148,7 +151,24 @@ public sealed partial class StartMenuWindow : Window
     private bool _dark = true;
     private string _fillLook = string.Empty;
     private long _closedByFocusLossAt;
-    private bool _filesMode;
+    /// <summary>Which of the search tabs is showing: apps (and actions), files, or settings.</summary>
+    private enum SearchTab
+    {
+        Apps,
+        Files,
+        Settings,
+    }
+
+    private SearchTab _tab;
+
+    /// <summary>The current tab was picked by the no-app-match auto-jump, not by Sam.</summary>
+    private bool _autoJumped;
+
+    /// <summary>The auto-jump already ran (or Sam picked a tab) for the current query text.</summary>
+    private bool _autoJumpDone;
+
+    /// <summary>SwitchTab is stripping a typed prefix from the box; that text change is not typing.</summary>
+    private bool _strippingPrefix;
 
     /// <summary>"apps:" was typed: apps only, no actions.</summary>
     private bool _appsOnly;
@@ -170,18 +190,36 @@ public sealed partial class StartMenuWindow : Window
     private StartPress? _press;
     private StartDrag? _drag;
 
-    /// <summary>The menu's size in DIPs, grown by dragging its edges (Win10's Start).</summary>
+    /// <summary>The menu's size in DIPs, from its segments' sizes (dragging a segment edge).</summary>
     private double _menuWidthDip = ColumnsWidthDip;
     private double _menuHeightDip = MenuHeightDip;
+    private double _leftWidthDip = 376;
+    private double _appsWidthDip = 276;
+    private double _avatarWidthDip = 56;
+    private bool _joinedApplied;
 
     /// <summary>How far the menu sits from where the bar's alignment would put it (px), after a manual resize.</summary>
     private PointInt32 _placeOffset;
     private ResizeEdges _resizing;
+    private SegmentKind _resizingSegment;
     private POINT _resizePoint;
     private RectInt32 _rectFrom;
+    private double _leftFrom;
+    private double _appsFrom;
+    private double _avatarFrom;
+    private double _heightFrom;
     private DispatcherQueueTimer? _dragTimer;
     private FontIcon? _mostUsedChevron;
     private Button? _mostUsedHeader;
+
+    private enum SegmentKind
+    {
+        Avatar,
+        Header,
+        Search,
+        Pinned,
+        Apps,
+    }
 
     [Flags]
     private enum ResizeEdges
@@ -206,20 +244,40 @@ public sealed partial class StartMenuWindow : Window
         SeeThrough.Prepare(this, _hwnd, alwaysOnTop: true);
         _subclass = new WindowSubclass(_hwnd, OnWindowMessage);
 
+        ShellSettings startSettings = _host.Settings.Current;
+        _leftWidthDip = startSettings.StartLeftWidth;
+        _appsWidthDip = startSettings.StartAppsWidth;
+        _avatarWidthDip = startSettings.StartAvatarWidth;
+        _menuHeightDip = startSettings.StartMenuHeight;
+
         _cutter = new WindowCutter(_hwnd, Root);
         _cutter.Add(SearchBox, SearchRadius);
         _cutter.Add(PinnedBox, LargeRadius);
         _cutter.Add(AppsBox, LargeRadius);
         _cutter.Add(UserStrip, LargeRadius);
+        _cutter.Add(AvatarBox, LargeRadius);
         Layout.LayoutUpdated += (_, _) => _cutter.Update();
+        ApplySegmentSizes();
 
-        // Win10's Start: the sides, the top edge and the top corners resize the menu
-        // (the bottom stays put: it sits on the taskbar).
-        AddResizeGrip(InputSystemCursorShape.SizeWestEast, ResizeEdges.Left);
-        AddResizeGrip(InputSystemCursorShape.SizeWestEast, ResizeEdges.Right);
-        AddResizeGrip(InputSystemCursorShape.SizeNorthSouth, ResizeEdges.Top);
-        AddResizeGrip(InputSystemCursorShape.SizeNorthwestSoutheast, ResizeEdges.Left | ResizeEdges.Top);
-        AddResizeGrip(InputSystemCursorShape.SizeNortheastSouthwest, ResizeEdges.Right | ResizeEdges.Top);
+        // Every segment resizes by its own edges. The picture, header and search never
+        // resize vertically; Pinned and All apps have no bottom grips (the menu sits on
+        // the taskbar), so their height drags from the top.
+        AddSegmentGrip(AvatarBox, SegmentKind.Avatar, ResizeEdges.Left);
+        AddSegmentGrip(AvatarBox, SegmentKind.Avatar, ResizeEdges.Right);
+        AddSegmentGrip(UserStrip, SegmentKind.Header, ResizeEdges.Left);
+        AddSegmentGrip(UserStrip, SegmentKind.Header, ResizeEdges.Right);
+        AddSegmentGrip(SearchBox, SegmentKind.Search, ResizeEdges.Left);
+        AddSegmentGrip(SearchBox, SegmentKind.Search, ResizeEdges.Right);
+        AddSegmentGrip(PinnedBox, SegmentKind.Pinned, ResizeEdges.Left);
+        AddSegmentGrip(PinnedBox, SegmentKind.Pinned, ResizeEdges.Right);
+        AddSegmentGrip(PinnedBox, SegmentKind.Pinned, ResizeEdges.Top);
+        AddSegmentGrip(PinnedBox, SegmentKind.Pinned, ResizeEdges.Left | ResizeEdges.Top);
+        AddSegmentGrip(PinnedBox, SegmentKind.Pinned, ResizeEdges.Right | ResizeEdges.Top);
+        AddSegmentGrip(AppsBox, SegmentKind.Apps, ResizeEdges.Left);
+        AddSegmentGrip(AppsBox, SegmentKind.Apps, ResizeEdges.Right);
+        AddSegmentGrip(AppsBox, SegmentKind.Apps, ResizeEdges.Top);
+        AddSegmentGrip(AppsBox, SegmentKind.Apps, ResizeEdges.Left | ResizeEdges.Top);
+        AddSegmentGrip(AppsBox, SegmentKind.Apps, ResizeEdges.Right | ResizeEdges.Top);
 
         // While dragging, moves over Start redraw at once (the drag timer covers the rest).
         Root.AddHandler(UIElement.PointerMovedEvent, new PointerEventHandler(OnRootDragMoved), true);
@@ -390,10 +448,13 @@ public sealed partial class StartMenuWindow : Window
         ToolTipService.SetToolTip(PowerButton, Strings.StartPower);
         AutomationProperties.SetName(AppsList, Strings.StartAllApps);
         AutomationProperties.SetName(FilesList, Strings.SearchFiles);
+        AutomationProperties.SetName(SettingsList, Strings.SearchSettings);
         AppsTabText.Text = Strings.SearchApps;
         FilesTabText.Text = Strings.SearchFiles;
+        SettingsTabText.Text = Strings.SearchSettings;
         AutomationProperties.SetName(AppsTab, Strings.SearchApps);
         AutomationProperties.SetName(FilesTab, Strings.SearchFiles);
+        AutomationProperties.SetName(SettingsTab, Strings.SearchSettings);
     }
 
     internal void Open()
@@ -410,20 +471,13 @@ public sealed partial class StartMenuWindow : Window
 
             _host.Catalog.RefreshIfStale(ListIconPixels, _dark);
 
-            SearchInput.Text = string.Empty;
-            UserName.Text = Greeting();
-            HideLetterGrid();
-            RebuildMostUsed();
-            _filesMode = false;
-            ParseQuery();
-            ApplyFilter();
-            ResetPowerPanel();
+            // Place, start the motion and show first (as Windows' Start does): the
+            // compositor clock starts now, so the content rebuild below happens while
+            // the panel is already arriving instead of delaying its first frame.
+            // Animated: the cut is lifted while the boxes move (else their edges would
+            // clip). Still on screen means it was closing: it turns back from where it is.
             PlaceAboveBar();
             _cutter.Invalidate();
-
-            // Animated: the cut is lifted while the boxes move (else their edges would clip),
-            // and the motion starts before the window shows, so its first frame is already the
-            // start of it. Still on screen means it was closing: it turns back from where it is.
             Layout.IsHitTestVisible = true;
             if (Motion.IsOn(_host.Settings.Current))
             {
@@ -456,6 +510,25 @@ public sealed partial class StartMenuWindow : Window
 
             // Opened by the Win key, Windows may not hand over the keyboard by itself.
             WindowActivator.BringToFront(_hwnd);
+
+            // Fresh content. Clearing the search box fires its text-changed handler,
+            // which already re-parses and re-filters; only when it was already empty
+            // (no event) is the filter run here, so the list is not rebuilt twice.
+            bool hadText = SearchInput.Text.Length > 0;
+            SearchInput.Text = string.Empty;
+            UserName.Text = Greeting();
+            HideLetterGrid();
+            RebuildMostUsed();
+            _tab = SearchTab.Apps;
+            _autoJumped = false;
+            _autoJumpDone = false;
+            if (!hadText)
+            {
+                ParseQuery();
+                ApplyFilter();
+            }
+
+            ResetPowerPanel();
             HideFolderView();
             _open = true;
             Log.Info("Start menu opened.");
@@ -638,50 +711,83 @@ public sealed partial class StartMenuWindow : Window
         AppWindow.MoveAndResize(rect);
     }
 
-    /// <summary>
-    /// An invisible strip on the menu's edge that drags its size: each edge (full length) and
-    /// corner. Inside the boxes' edges, like the widget windows' grips; corners are added last
-    /// so they sit above the edges.
-    /// </summary>
-    private void AddResizeGrip(InputSystemCursorShape shape, ResizeEdges edges)
+    /// <summary>The segments' sizes applied to the layout; the menu's width follows them.</summary>
+    private void ApplySegmentSizes()
     {
-        bool corner = (edges & (ResizeEdges.Left | ResizeEdges.Top)) == (ResizeEdges.Left | ResizeEdges.Top)
-            || (edges & (ResizeEdges.Right | ResizeEdges.Bottom)) == (ResizeEdges.Right | ResizeEdges.Bottom);
+        Layout.ColumnDefinitions[0].Width = new GridLength(_leftWidthDip);
+        Layout.ColumnDefinitions[1].Width = new GridLength(_appsWidthDip);
+        // A circular picture is square whatever width is stored; the stored width
+        // comes back when circular is turned off again.
+        bool circular = _host.Settings.Current.StartProfileCircular;
+        AvatarBox.Width = circular ? 56 : _avatarWidthDip;
+        _menuWidthDip = _leftWidthDip + 8 + _appsWidthDip;
+
+        bool joined = _host.Settings.Current.StartProfileJoined;
+        TopStrip.ColumnSpacing = joined ? 0 : 8;
+        // The box fill and the cut stay rounded-square; only the picture itself
+        // goes round, and round wins over the joined seam's square corners.
+        // Circular sits inset in the box, like the old iteration, not full-bleed:
+        // a 40 DIP circle centred in the 56 DIP strip.
+        var avatarRadius = circular
+            ? new CornerRadius(20)
+            : joined
+                ? new CornerRadius(LargeRadius, 0, 0, LargeRadius)
+                : new CornerRadius(LargeRadius);
+        AvatarButton.CornerRadius = avatarRadius;
+        AvatarButton.Margin = circular ? new Thickness(8) : new Thickness(0);
+        AvatarPictureBorder.CornerRadius = avatarRadius;
+        if (joined != _joinedApplied)
+        {
+            _joinedApplied = joined;
+            if (joined)
+            {
+                _cutter.Remove(AvatarBox);
+                _cutter.Remove(UserStrip);
+                _cutter.Add(TopStrip, LargeRadius);
+            }
+            else
+            {
+                _cutter.Remove(TopStrip);
+                _cutter.Add(UserStrip, LargeRadius);
+                _cutter.Add(AvatarBox, LargeRadius);
+            }
+
+            _cutter.Invalidate();
+        }
+    }
+
+    /// <summary>An invisible strip on one segment's edge that drags that segment's size.</summary>
+    private void AddSegmentGrip(Grid box, SegmentKind segment, ResizeEdges edges)
+    {
+        bool corner = edges is (ResizeEdges.Left | ResizeEdges.Top) or (ResizeEdges.Right | ResizeEdges.Top);
+        var shape = corner
+            ? (edges & ResizeEdges.Left) != 0
+                ? InputSystemCursorShape.SizeNorthwestSoutheast
+                : InputSystemCursorShape.SizeNortheastSouthwest
+            : edges == ResizeEdges.Top
+                ? InputSystemCursorShape.SizeNorthSouth
+                : InputSystemCursorShape.SizeWestEast;
         var grip = new SizeGrip(shape)
         {
             Width = corner ? 12 : 8,
             Height = corner ? 12 : 8,
             Background = new SolidColorBrush(Colors.Transparent),
+            HorizontalAlignment = (edges & ResizeEdges.Left) != 0
+                ? HorizontalAlignment.Left
+                : (edges & ResizeEdges.Right) != 0
+                    ? HorizontalAlignment.Right
+                    : HorizontalAlignment.Stretch,
+            VerticalAlignment = (edges & ResizeEdges.Top) != 0
+                ? VerticalAlignment.Top
+                : VerticalAlignment.Stretch,
         };
-
-        bool left = (edges & ResizeEdges.Left) != 0;
-        bool right = (edges & ResizeEdges.Right) != 0;
-        bool top = (edges & ResizeEdges.Top) != 0;
-        bool bottom = (edges & ResizeEdges.Bottom) != 0;
-        if (corner)
+        if (edges == ResizeEdges.Top)
         {
-            Grid.SetRow(grip, top ? 0 : 1);
-            Grid.SetColumn(grip, left ? 0 : 1);
-            grip.HorizontalAlignment = left ? HorizontalAlignment.Left : HorizontalAlignment.Right;
-            grip.VerticalAlignment = top ? VerticalAlignment.Top : VerticalAlignment.Bottom;
-        }
-        else if (left || right)
-        {
-            Grid.SetColumn(grip, left ? 0 : 1);
-            Grid.SetRow(grip, 0);
-            Grid.SetRowSpan(grip, 2);
-            grip.HorizontalAlignment = left ? HorizontalAlignment.Left : HorizontalAlignment.Right;
-            grip.VerticalAlignment = VerticalAlignment.Stretch;
-            grip.Height = double.NaN;
-        }
-        else
-        {
-            Grid.SetRow(grip, top ? 0 : 1);
-            Grid.SetColumn(grip, 0);
-            Grid.SetColumnSpan(grip, 2);
-            grip.HorizontalAlignment = HorizontalAlignment.Stretch;
-            grip.VerticalAlignment = top ? VerticalAlignment.Top : VerticalAlignment.Bottom;
             grip.Width = double.NaN;
+        }
+        else if (!corner)
+        {
+            grip.Height = double.NaN;
         }
 
         grip.PointerPressed += (_, e) =>
@@ -693,9 +799,14 @@ public sealed partial class StartMenuWindow : Window
             }
 
             _resizing = edges;
+            _resizingSegment = segment;
             _resizePoint = at;
             _rectFrom = new RectInt32(AppWindow.Position.X, AppWindow.Position.Y,
                 AppWindow.Size.Width, AppWindow.Size.Height);
+            _leftFrom = _leftWidthDip;
+            _appsFrom = _appsWidthDip;
+            _avatarFrom = _avatarWidthDip;
+            _heightFrom = _menuHeightDip;
             _cutter.Suspend();
             e.Handled = true;
         };
@@ -703,7 +814,7 @@ public sealed partial class StartMenuWindow : Window
         {
             if (_resizing != ResizeEdges.None)
             {
-                ResizeMenu();
+                ResizeSegment();
                 e.Handled = true;
             }
         };
@@ -714,75 +825,98 @@ public sealed partial class StartMenuWindow : Window
             e.Handled = true;
         };
         grip.PointerCaptureLost += (_, _) => EndResize();
-        Layout.Children.Add(grip);
+        if ((segment == SegmentKind.Avatar && edges is ResizeEdges.Left or ResizeEdges.Right)
+            || (segment == SegmentKind.Header && edges == ResizeEdges.Left))
+        {
+            // Double-clicking the picture's side border makes it square again.
+            grip.DoubleTapped += (_, e) =>
+            {
+                _avatarWidthDip = 56;
+                ApplySegmentSizes();
+                _host.Settings.Update(s => s.StartAvatarWidth = 56);
+                PlaceAboveBar();
+                e.Handled = true;
+            };
+        }
+
+        box.Children.Add(grip);
     }
 
-    /// <summary>While resizing: the dragged edges follow the pointer, the others stay; kept within the size limits.</summary>
-    private void ResizeMenu()
+    /// <summary>
+    /// While dragging a segment edge: that segment follows the pointer. A divider between
+    /// two segments moves size from one to the other; an outer edge grows the menu; the
+    /// Pinned/All apps top edge grows the menu's height with the bottom staying put.
+    /// </summary>
+    private void ResizeSegment()
     {
         if (!User32.GetCursorPos(out POINT at))
         {
             return;
         }
 
-        int dx = at.X - _resizePoint.X;
-        int dy = at.Y - _resizePoint.Y;
-        int left = _rectFrom.X;
-        int top = _rectFrom.Y;
-        int right = _rectFrom.X + _rectFrom.Width;
-        int bottom = _rectFrom.Y + _rectFrom.Height;
-        left += (_resizing & ResizeEdges.Left) != 0 ? dx : 0;
-        right += (_resizing & ResizeEdges.Right) != 0 ? dx : 0;
-        top += (_resizing & ResizeEdges.Top) != 0 ? dy : 0;
-        bottom += (_resizing & ResizeEdges.Bottom) != 0 ? dy : 0;
-
         double scale = Scale();
-        int minWidth = (int)Math.Round((MinMenuWidthDip + (2 * PadDip)) * scale);
-        int minHeight = (int)Math.Round((MinMenuHeightDip + (2 * PadDip)) * scale);
-        int maxWidth = int.MaxValue / 4;
-        int maxHeight = int.MaxValue / 4;
-        try
+        double dx = (at.X - _resizePoint.X) / scale;
+        double dy = (at.Y - _resizePoint.Y) / scale;
+        bool left = (_resizing & ResizeEdges.Left) != 0;
+        bool right = (_resizing & ResizeEdges.Right) != 0;
+        bool top = (_resizing & ResizeEdges.Top) != 0;
+        bool anchorRight = false;
+
+        _leftWidthDip = _leftFrom;
+        _appsWidthDip = _appsFrom;
+        _avatarWidthDip = _avatarFrom;
+        _menuHeightDip = _heightFrom;
+
+        if ((_resizingSegment == SegmentKind.Avatar && right)
+            || (_resizingSegment == SegmentKind.Header && left))
         {
-            if (User32.TryGetWorkArea(_hwnd, out RECT area))
-            {
-                maxWidth = area.Width - 8;
-                maxHeight = area.Height - 8;
-            }
+            // The divider between the picture and the greeting.
+            _avatarWidthDip = Math.Clamp(_avatarFrom + dx, 40, 120);
         }
-        catch (Exception ex)
+        else if (left && _resizingSegment is SegmentKind.Avatar or SegmentKind.Search or SegmentKind.Pinned)
         {
-            Log.Warn("The Start menu could not ask for its screen's work area.", ex);
+            _leftWidthDip = Math.Clamp(_leftFrom - dx,
+                ShellSettings.MinStartColumnWidth, ShellSettings.MaxStartColumnWidth);
+            anchorRight = true;
+        }
+        else if (right && _resizingSegment is SegmentKind.Header or SegmentKind.Apps)
+        {
+            _appsWidthDip = Math.Clamp(_appsFrom + dx,
+                ShellSettings.MinStartColumnWidth, ShellSettings.MaxStartColumnWidth);
+        }
+        else if (((_resizingSegment is SegmentKind.Search or SegmentKind.Pinned) && right)
+            || (_resizingSegment == SegmentKind.Apps && left))
+        {
+            // The divider between the left column and All apps.
+            double moved = Math.Clamp(dx,
+                ShellSettings.MinStartColumnWidth - _leftFrom,
+                _appsFrom - ShellSettings.MinStartColumnWidth);
+            moved = Math.Clamp(moved,
+                _leftFrom - ShellSettings.MaxStartColumnWidth,
+                ShellSettings.MaxStartColumnWidth - _appsFrom);
+            _leftWidthDip = _leftFrom + moved;
+            _appsWidthDip = _appsFrom - moved;
         }
 
-        Fit(ref left, ref right, minWidth, maxWidth, (_resizing & ResizeEdges.Left) != 0);
-        Fit(ref top, ref bottom, minHeight, maxHeight, (_resizing & ResizeEdges.Top) != 0);
+        if (top)
+        {
+            _menuHeightDip = Math.Clamp(_heightFrom - dy, MinMenuHeightDip, 1200);
+        }
+
+        ApplySegmentSizes();
+        int width = (int)Math.Round((_menuWidthDip + (2 * PadDip)) * scale);
+        int height = (int)Math.Round((_menuHeightDip + (2 * PadDip)) * scale);
+        int x = anchorRight ? _rectFrom.X + _rectFrom.Width - width : _rectFrom.X;
+        int y = _rectFrom.Y + _rectFrom.Height - height;
         if (CenteredOnBar())
         {
-            // A centered menu grows on both sides, like Windows 11's.
-            double scalePx = Scale();
-            RectInt32 ideal = PopupPlacement.BesideBar(_host, right - left, bottom - top,
-                (int)Math.Round(PadDip * scalePx), (int)Math.Round(GapToBarDip * scalePx));
-            left = ideal.X;
-            top = ideal.Y;
+            RectInt32 ideal = PopupPlacement.BesideBar(_host, width, height,
+                (int)Math.Round(PadDip * scale), (int)Math.Round(GapToBarDip * scale));
+            x = ideal.X;
+            y = ideal.Y;
         }
 
-        AppWindow.MoveAndResize(new RectInt32(left, top, right - left, bottom - top));
-        _menuWidthDip = (right - left) / scale - (2 * PadDip);
-        _menuHeightDip = (bottom - top) / scale - (2 * PadDip);
-    }
-
-    /// <summary>One direction's span kept within its limits: the dragged side gives way, the other stays.</summary>
-    private static void Fit(ref int start, ref int end, int min, int max, bool startDragged)
-    {
-        int size = Math.Clamp(end - start, min, Math.Max(min, max));
-        if (startDragged)
-        {
-            start = end - size;
-        }
-        else
-        {
-            end = start + size;
-        }
+        AppWindow.MoveAndResize(new RectInt32(x, y, width, height));
     }
 
     private void EndResize()
@@ -795,20 +929,39 @@ public sealed partial class StartMenuWindow : Window
         _resizing = ResizeEdges.None;
         _cutter.Resume();
 
-        // Remember where the user put it: BesideBar's spot plus this offset. A centered
-        // menu has no offset - BesideBar already centres it at the new size.
+        // The segment sizes are settings, so the menu keeps its shape next time.
+        int left = (int)Math.Round(_leftWidthDip);
+        int apps = (int)Math.Round(_appsWidthDip);
+        int avatar = (int)Math.Round(_avatarWidthDip);
+        int height = (int)Math.Round(_menuHeightDip);
+        bool circular = _host.Settings.Current.StartProfileCircular;
+        _host.Settings.Update(s =>
+        {
+            s.StartLeftWidth = left;
+            s.StartAppsWidth = apps;
+            if (!circular)
+            {
+                // While circular the box is forced square; dragging its edge must
+                // not overwrite the width stored for the rounded-square shape.
+                s.StartAvatarWidth = avatar;
+            }
+
+            s.StartMenuHeight = height;
+        });
+
         try
         {
             double scale = Scale();
             int pad = (int)Math.Round(PadDip * scale);
             int gap = (int)Math.Round(GapToBarDip * scale);
             int width = (int)Math.Round((_menuWidthDip + (2 * PadDip)) * scale);
-            int height = (int)Math.Round((_menuHeightDip + (2 * PadDip)) * scale);
-            RectInt32 ideal = PopupPlacement.BesideBar(_host, width, height, pad, gap);
+            int heightPx = (int)Math.Round((_menuHeightDip + (2 * PadDip)) * scale);
+            RectInt32 ideal = PopupPlacement.BesideBar(_host, width, heightPx, pad, gap);
             PointInt32 pos = AppWindow.Position;
             _placeOffset = CenteredOnBar()
                 ? default
                 : new PointInt32(pos.X - ideal.X, pos.Y - ideal.Y);
+            PlaceAboveBar();
         }
         catch (Exception ex)
         {
@@ -833,6 +986,16 @@ public sealed partial class StartMenuWindow : Window
 
     private void OnSettingsChanged()
     {
+        ShellSettings current = _host.Settings.Current;
+        if (_resizing == ResizeEdges.None)
+        {
+            _leftWidthDip = current.StartLeftWidth;
+            _appsWidthDip = current.StartAppsWidth;
+            _avatarWidthDip = current.StartAvatarWidth;
+            _menuHeightDip = current.StartMenuHeight;
+            ApplySegmentSizes();
+        }
+
         ApplyLook();
         BuildFolders();
         ShellSettings settings = _host.Settings.Current;
@@ -866,21 +1029,27 @@ public sealed partial class StartMenuWindow : Window
         };
 
         // Replace the fills only when their look changes, not on every settings change.
-        string fillLook = settings.EnableAcrylic + "|" + settings.Opacity.ToString(CultureInfo.InvariantCulture) + "|" + _dark;
+        string fillLook = settings.EnableAcrylic + "|" + settings.Opacity.ToString(CultureInfo.InvariantCulture)
+            + "|" + _dark + "|" + settings.StartProfileJoined + "|" + settings.StartProfileCircular;
         if (fillLook == _fillLook)
         {
             return;
         }
 
         _fillLook = fillLook;
-        SetFill(SearchBox, settings, SearchRadius);
-        SetFill(PinnedBox, settings, LargeRadius);
-        SetFill(AppsBox, settings, LargeRadius);
-        SetFill(UserStrip, settings, LargeRadius);
+        SetFill(SearchBox, settings, new CornerRadius(SearchRadius));
+        SetFill(PinnedBox, settings, new CornerRadius(LargeRadius));
+        SetFill(AppsBox, settings, new CornerRadius(LargeRadius));
+        SetFill(UserStrip, settings, settings.StartProfileJoined
+            ? new CornerRadius(0, LargeRadius, LargeRadius, 0)
+            : new CornerRadius(LargeRadius));
+        SetFill(AvatarBox, settings, settings.StartProfileJoined
+            ? new CornerRadius(LargeRadius, 0, 0, LargeRadius)
+            : new CornerRadius(LargeRadius));
     }
 
     /// <summary>Puts a fresh fill behind the box's content (replacing an earlier one).</summary>
-    private void SetFill(Grid box, ShellSettings settings, double radius)
+    private void SetFill(Grid box, ShellSettings settings, CornerRadius radius)
     {
         if (box.Children.Count > 0 && box.Children[0] is FrameworkElement { Tag: "fill" } old)
         {
@@ -902,8 +1071,13 @@ public sealed partial class StartMenuWindow : Window
         string[] words = name.Split(' ', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
         _firstName = words.Length > 0 ? words[0] : name;
         UserName.Text = Greeting();
-        Avatar.DisplayName = name;
-        AutomationProperties.SetName(Avatar, name);
+        AvatarInitials.Text = words.Length switch
+        {
+            0 => "?",
+            1 => words[0][..1].ToUpper(CultureInfo.CurrentUICulture),
+            _ => (words[0][..1] + words[^1][..1]).ToUpper(CultureInfo.CurrentUICulture),
+        };
+        AutomationProperties.SetName(AvatarButton, name);
         _ = LoadAvatarAsync();
     }
 
@@ -936,11 +1110,12 @@ public sealed partial class StartMenuWindow : Window
             string? path = await Task.Run(() => UserInfo.AccountPicturePath());
             if (path is null)
             {
-                // No picture set: PersonPicture shows the name's initials.
+                // No picture set: the initials stay.
                 return;
             }
 
-            Avatar.ProfilePicture = await LoadBitmapAsync(await File.ReadAllBytesAsync(path), 64);
+            AvatarBrush.ImageSource = await LoadBitmapAsync(await File.ReadAllBytesAsync(path), 112);
+            AvatarInitials.Visibility = Visibility.Collapsed;
         }
         catch (Exception ex)
         {
@@ -1203,10 +1378,27 @@ public sealed partial class StartMenuWindow : Window
 
     private void OnSearchTextChanged(object sender, TextChangedEventArgs e)
     {
+        if (!_strippingPrefix)
+        {
+            // New text, new auto-jump decision. A tab the auto-jump picked goes
+            // back to Apps first, so a query that now matches an app shows it;
+            // a tab Sam picked himself stays. Clearing the box is the normal state.
+            _autoJumpDone = false;
+            string text = SearchInput.Text.Trim();
+            bool prefixed = text.StartsWith("files:", StringComparison.OrdinalIgnoreCase)
+                || text.StartsWith("apps:", StringComparison.OrdinalIgnoreCase)
+                || text.StartsWith("settings:", StringComparison.OrdinalIgnoreCase);
+            if (text.Length == 0 || (_autoJumped && !prefixed))
+            {
+                _tab = SearchTab.Apps;
+                _autoJumped = false;
+            }
+        }
+
         ParseQuery();
         ApplyFilter();
 
-        if (_filesMode)
+        if (_tab == SearchTab.Files)
         {
             _fileTimer.Stop();
             _fileTimer.Start();
@@ -1225,7 +1417,13 @@ public sealed partial class StartMenuWindow : Window
         }
 
         e.Handled = true;
-        foreach (object item in _filesMode ? FilesList.Items : AppsList.Items)
+        ItemCollection items = _tab switch
+        {
+            SearchTab.Files => FilesList.Items,
+            SearchTab.Settings => SettingsList.Items,
+            _ => AppsList.Items,
+        };
+        foreach (object item in items)
         {
             if (item is not FrameworkElement element || element.Visibility != Visibility.Visible)
             {
@@ -1265,12 +1463,20 @@ public sealed partial class StartMenuWindow : Window
         _appsOnly = false;
         if (text.StartsWith("files:", StringComparison.OrdinalIgnoreCase))
         {
-            _filesMode = true;
+            _tab = SearchTab.Files;
+            _autoJumped = false;
             _query = text.Substring("files:".Length).Trim();
+        }
+        else if (text.StartsWith("settings:", StringComparison.OrdinalIgnoreCase))
+        {
+            _tab = SearchTab.Settings;
+            _autoJumped = false;
+            _query = text.Substring("settings:".Length).Trim();
         }
         else if (text.StartsWith("apps:", StringComparison.OrdinalIgnoreCase))
         {
-            _filesMode = false;
+            _tab = SearchTab.Apps;
+            _autoJumped = false;
             _appsOnly = true;
             _query = text.Substring("apps:".Length).Trim();
         }
@@ -1281,26 +1487,41 @@ public sealed partial class StartMenuWindow : Window
         }
     }
 
-    /// <summary>The Apps or Files tab was clicked: the same query runs in the other tab.</summary>
-    private void OnAppsTabClicked(object sender, RoutedEventArgs e) => SwitchTab(files: false);
+    /// <summary>A search tab was clicked: the same query runs in that tab.</summary>
+    private void OnAppsTabClicked(object sender, RoutedEventArgs e) => SwitchTab(SearchTab.Apps);
 
-    private void OnFilesTabClicked(object sender, RoutedEventArgs e) => SwitchTab(files: true);
+    private void OnFilesTabClicked(object sender, RoutedEventArgs e) => SwitchTab(SearchTab.Files);
 
-    private void SwitchTab(bool files)
+    private void OnSettingsTabClicked(object sender, RoutedEventArgs e) => SwitchTab(SearchTab.Settings);
+
+    /// <summary>Sam picked a tab himself: the auto-jump does not override it for this query.</summary>
+    private void SwitchTab(SearchTab tab)
     {
-        _filesMode = files;
+        _tab = tab;
+        _autoJumped = false;
+        _autoJumpDone = true;
         _appsOnly = false;
         string text = SearchInput.Text.Trim();
         if (text.StartsWith("files:", StringComparison.OrdinalIgnoreCase)
-            || text.StartsWith("apps:", StringComparison.OrdinalIgnoreCase))
+            || text.StartsWith("apps:", StringComparison.OrdinalIgnoreCase)
+            || text.StartsWith("settings:", StringComparison.OrdinalIgnoreCase))
         {
             // A prefix in the box would snap the tab back on the next keystroke: show the query alone.
-            SearchInput.Text = _query;
+            _strippingPrefix = true;
+            try
+            {
+                SearchInput.Text = _query;
+            }
+            finally
+            {
+                _strippingPrefix = false;
+            }
+
             return;
         }
 
         ApplyFilter();
-        if (_filesMode)
+        if (_tab == SearchTab.Files)
         {
             _fileTimer.Stop();
             _fileTimer.Start();
@@ -1340,7 +1561,7 @@ public sealed partial class StartMenuWindow : Window
             section.TileGrid.Children.Clear();
         }
 
-        bool searching = _query.Length > 0 || _filesMode;
+        bool searching = _query.Length > 0 || _tab != SearchTab.Apps;
         SearchTabs.Visibility = searching ? Visibility.Visible : Visibility.Collapsed;
         UpdateTabLook();
         PinnedHeader.Visibility = searching ? Visibility.Visible : Visibility.Collapsed;
@@ -1418,11 +1639,12 @@ public sealed partial class StartMenuWindow : Window
             HideFolderView();
         }
 
-        if (_filesMode)
+        if (_tab == SearchTab.Files)
         {
             AppsHeader.Text = Upper(Strings.SearchFiles);
             AppsList.Visibility = Visibility.Collapsed;
             FilesList.Visibility = Visibility.Visible;
+            SettingsList.Visibility = Visibility.Collapsed;
             FilesTimedOutNote.Visibility = Visibility.Collapsed;
             if (_query.Length < 2)
             {
@@ -1442,12 +1664,62 @@ public sealed partial class StartMenuWindow : Window
             return;
         }
 
+        if (_tab == SearchTab.Settings)
+        {
+            AppsHeader.Text = Upper(Strings.SearchSettings);
+            AppsList.Visibility = Visibility.Collapsed;
+            FilesList.Visibility = Visibility.Collapsed;
+            SettingsList.Visibility = Visibility.Visible;
+            ShowPreview(null);
+            FilesTimedOutNote.Visibility = Visibility.Collapsed;
+
+            // Every setting that fits, Machitan's and Windows', in Find's ranked order.
+            var wantedSettings = new List<UIElement>();
+            if (_query.Length > 0)
+            {
+                foreach ((int _, SearchAction action) in SearchActions.Find(_host, _query))
+                {
+                    if (action.IsSetting || action.IsMachitanPage)
+                    {
+                        wantedSettings.Add(ActionRow(action));
+                    }
+                }
+            }
+
+            bool sameSettings = SettingsList.Items.Count == wantedSettings.Count;
+            for (int i = 0; sameSettings && i < wantedSettings.Count; i++)
+            {
+                sameSettings = ReferenceEquals(SettingsList.Items[i], wantedSettings[i]);
+            }
+
+            if (!sameSettings)
+            {
+                SettingsList.Items.Clear();
+                foreach (UIElement child in wantedSettings)
+                {
+                    SettingsList.Items.Add(child);
+                }
+            }
+
+            if (_query.Length > 0 && wantedSettings.Count == 0)
+            {
+                ShowAppsNote(Strings.SearchNothingMatches, showFilesAction: false);
+            }
+            else
+            {
+                HideAppsNote();
+            }
+
+            return;
+        }
+
         ShowPreview(null);
         FilesTimedOutNote.Visibility = Visibility.Collapsed;
 
         AppsHeader.Text = Upper(_query.Length == 0 ? Strings.StartAllApps : Strings.StartResults);
         AppsList.Visibility = Visibility.Visible;
         FilesList.Visibility = Visibility.Collapsed;
+        SettingsList.Visibility = Visibility.Collapsed;
 
         int shown = 0;
         var wanted = new List<UIElement>();
@@ -1493,16 +1765,47 @@ public sealed partial class StartMenuWindow : Window
             }
 
             // The actions among them (not with "apps:"), ranked the same way; on equal fits the apps come first.
+            // Settings live in their own tab now, so setting and Machitan-page actions
+            // stay out of this list; the rest (calculator, lock, power) stay.
             var actionRows = new List<Button>();
+            bool settingMatches = false;
             if (!_appsOnly)
             {
                 foreach ((int rank, SearchAction action) in SearchActions.Find(_host, _query))
                 {
+                    if (action.IsSetting || action.IsMachitanPage)
+                    {
+                        settingMatches = true;
+                        continue;
+                    }
+
                     order.Add((rank, _appRows.Count + actionRows.Count));
                     actionRows.Add(ActionRow(action));
                 }
 
                 shown += actionRows.Count;
+            }
+
+            // A plain query that matched no app and no action jumps once: to
+            // Settings when a setting fits, else to Files. Typing again starts
+            // the decision over (OnSearchTextChanged); a tab Sam clicked is kept.
+            if (shown == 0 && !_appsOnly && !_autoJumpDone && _host.Catalog.IsReady)
+            {
+                _autoJumpDone = true;
+                _autoJumped = true;
+                _tab = settingMatches ? SearchTab.Settings : SearchTab.Files;
+                ApplyFilter();
+                if (_tab == SearchTab.Files)
+                {
+                    _fileTimer.Stop();
+                    _fileTimer.Start();
+                }
+                else
+                {
+                    _fileSearch?.Cancel();
+                }
+
+                return;
             }
 
             // Best fit at the top (Enter opens the first one), no letters.
@@ -1546,13 +1849,15 @@ public sealed partial class StartMenuWindow : Window
         }
     }
 
-    /// <summary>The selected tab is bold; the other one dimmed.</summary>
+    /// <summary>The selected tab is bold; the others dimmed.</summary>
     private void UpdateTabLook()
     {
-        AppsTabText.FontWeight = _filesMode ? FontWeights.Normal : FontWeights.SemiBold;
-        FilesTabText.FontWeight = _filesMode ? FontWeights.SemiBold : FontWeights.Normal;
-        AppsTabText.Opacity = _filesMode ? 0.65 : 1;
-        FilesTabText.Opacity = _filesMode ? 1 : 0.65;
+        AppsTabText.FontWeight = _tab == SearchTab.Apps ? FontWeights.SemiBold : FontWeights.Normal;
+        FilesTabText.FontWeight = _tab == SearchTab.Files ? FontWeights.SemiBold : FontWeights.Normal;
+        SettingsTabText.FontWeight = _tab == SearchTab.Settings ? FontWeights.SemiBold : FontWeights.Normal;
+        AppsTabText.Opacity = _tab == SearchTab.Apps ? 1 : 0.65;
+        FilesTabText.Opacity = _tab == SearchTab.Files ? 1 : 0.65;
+        SettingsTabText.Opacity = _tab == SearchTab.Settings ? 1 : 0.65;
     }
 
     /// <summary>The note under the list (empty states), with the one-click files search while an app search found nothing.</summary>
@@ -1582,7 +1887,7 @@ public sealed partial class StartMenuWindow : Window
     /// <summary>"Search files for this": the same query moves to the Files tab.</summary>
     private void OnSearchFilesActionClicked(object sender, RoutedEventArgs e)
     {
-        SwitchTab(files: true);
+        SwitchTab(SearchTab.Files);
         SearchInput.Focus(FocusState.Programmatic);
     }
 
@@ -1595,7 +1900,7 @@ public sealed partial class StartMenuWindow : Window
     private async Task RunFileSearchAsync()
     {
         _fileSearch?.Cancel();
-        if (!_filesMode || _query.Length < 2)
+        if (_tab != SearchTab.Files || _query.Length < 2)
         {
             return;
         }
@@ -1623,7 +1928,7 @@ public sealed partial class StartMenuWindow : Window
         }
 
         // A newer search, or the menu closing, replaces this one.
-        if (cancel.IsCancellationRequested || !_filesMode || query != _query)
+        if (cancel.IsCancellationRequested || _tab != SearchTab.Files || query != _query)
         {
             return;
         }
@@ -2117,6 +2422,7 @@ public sealed partial class StartMenuWindow : Window
 
         AppsList.Visibility = Visibility.Collapsed;
         FilesList.Visibility = Visibility.Collapsed;
+        SettingsList.Visibility = Visibility.Collapsed;
         LetterGrid.Visibility = Visibility.Visible;
         focus?.Focus(FocusState.Programmatic);
     }
@@ -2126,8 +2432,9 @@ public sealed partial class StartMenuWindow : Window
         if (LetterGrid.Visibility == Visibility.Visible)
         {
             LetterGrid.Visibility = Visibility.Collapsed;
-            AppsList.Visibility = _filesMode ? Visibility.Collapsed : Visibility.Visible;
-            FilesList.Visibility = _filesMode ? Visibility.Visible : Visibility.Collapsed;
+            AppsList.Visibility = _tab == SearchTab.Apps ? Visibility.Visible : Visibility.Collapsed;
+            FilesList.Visibility = _tab == SearchTab.Files ? Visibility.Visible : Visibility.Collapsed;
+            SettingsList.Visibility = _tab == SearchTab.Settings ? Visibility.Visible : Visibility.Collapsed;
         }
     }
 
@@ -2639,7 +2946,7 @@ public sealed partial class StartMenuWindow : Window
     /// </summary>
     private void BeginRename(PinSection section)
     {
-        if (_query.Length > 0 || _filesMode)
+        if (_query.Length > 0 || _tab != SearchTab.Apps)
         {
             return;
         }

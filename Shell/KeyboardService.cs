@@ -483,7 +483,9 @@ internal sealed unsafe class KeyboardService
 
     private static void RunOnUiThread(DispatcherQueue queue, HotkeyDefinition definition)
     {
-        queue.TryEnqueue(() =>
+        // High, like the lone Win: a shortcut (Win+D above all) must not wait behind
+        // ordinary UI work such as layouts and animations.
+        queue.TryEnqueue(DispatcherQueuePriority.High, () =>
         {
             try
             {

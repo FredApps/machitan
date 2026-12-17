@@ -43,17 +43,15 @@ internal static class ExplorerShell
     /// <summary>Give up on the elevation wait after this long (the UAC prompt may still be open) (ms).</summary>
     private const int ElevationMs = 60_000;
 
-    /// <summary>The hidden mode the scheduled task runs (Program.cs routes it before any UI).</summary>
+    /// <summary>The hidden mode Machitan starts elevated (runas, one-shot) to write AutoRestartShell; Program.cs routes it before any UI.</summary>
     internal const string ElevatedArgument = "--desktop-shell";
 
-    /// <summary>The scheduled task that runs the elevated step (made once, UAC prompt then).</summary>
-    private const string TaskName = @"Machitan\DesktopShell";
+    /// <summary>Legacy standing task from earlier builds; deleted on start (see RemoveLegacyStandingTasks). Never recreated: Replace Explorer asks at toggle time instead.</summary>
+    private const string DesktopTaskName = @"Machitan\DesktopShell";
 
     private const string WinlogonKey = @"SOFTWARE\Microsoft\Windows NT\CurrentVersion\Winlogon";
     private const string AutoRestartValue = "AutoRestartShell";
-    private const string OpFile = "desktop-shell.op";
     private const string StateFile = "desktop-shell.state";
-    private const string TaskFile = "desktop-shell.task";
 
     /// <summary>Set once this run actually closed the shell explorer.exe.</summary>
     internal static bool Replaced { get; private set; }
@@ -63,6 +61,49 @@ internal static class ExplorerShell
 
     /// <summary>True while a restore, a recovery marker or an unfinished elevation still needs attention.</summary>
     internal static bool RestorePending => Replaced || s_shellWasOurs || RestoreOwed() || File.Exists(StatePath());
+
+    /// <summary>
+    /// The user said no (or Windows never answered) to a restore prompt this run, with
+    /// AutoRestartShell still off. Suppressed so the watch does not prompt every 10 s; the
+    /// state file stays, so the next Machitan start offers it again.
+    /// </summary>
+    private static bool s_restorePromptDeclined;
+
+    /// <summary>Fires on the UI thread after a declined disable prompt, so ShellHost can turn Replace Explorer back off.</summary>
+    internal static event Action? ElevationDeclined;
+
+    /// <summary>True while desktop-shell.state says an AutoRestartShell restore is owed.</summary>
+    internal static bool AutoRestartRestoreOwed
+    {
+        get
+        {
+            try
+            {
+                return File.Exists(StatePath());
+            }
+            catch (Exception)
+            {
+                return false;
+            }
+        }
+    }
+
+    /// <summary>
+    /// Next-start half of a declined restore: ask Windows to put AutoRestartShell back. Uses
+    /// the same silent-on-decline rule as <see cref="RequestRestore"/> (state kept for the
+    /// following start). Off the UI thread.
+    /// </summary>
+    internal static void TryRestoreOwedFromStart()
+    {
+        RequestRestore();
+        if (!AutoRestartRestoreOwed)
+        {
+            Log.Info("Explorer: the owed auto-restart restore is done on start.");
+        }
+    }
+
+    /// <summary>Serializes the elevation prompts: one UAC question at a time.</summary>
+    private static readonly object s_elevationLock = new();
 
     /// <summary>Fires on any thread whenever <see cref="Replaced"/> flips (hotkey ownership changes with it).</summary>
     internal static event Action<bool>? ReplacedChanged;
@@ -173,6 +214,7 @@ internal static class ExplorerShell
     internal static void BeginReplace(DispatcherQueue queue, Func<bool> desktopReady)
     {
         StoodDown = false;
+        s_restorePromptDeclined = false; // A fresh ask gets a fresh restore prompt.
         int generation = Interlocked.Increment(ref s_generation);
         Thread thread = new(() => WaitAndReplace(queue, desktopReady, generation))
         {
@@ -239,7 +281,11 @@ internal static class ExplorerShell
                 // AutoRestartShell is 0; without the elevated write the kill is pointless.
                 if (!restartStopped && (now - began).TotalMilliseconds >= ElevationMs)
                 {
-                    Log.Warn("Explorer: Windows' shell auto-restart could not be turned off (the admin task was not made or its question was answered no); leaving Explorer alone this run.");
+                    // The prompt was declined (or never answered): leave Explorer alone and
+                    // turn the setting back off, so it never looks on while nothing happens.
+                    s_restorePromptDeclined = true;
+                    Log.Warn("Explorer: auto-restart could not be turned off (Windows' question was answered no, or the elevated step did not finish); leaving Explorer alone this run and turning Replace Explorer off.");
+                    ElevationDeclined?.Invoke();
                     return;
                 }
 
@@ -348,12 +394,18 @@ internal static class ExplorerShell
         }
     }
 
-    /// <summary>Explorer is owed back: start it again and drop the marker. Safe to call more than once.</summary>
+    /// <summary>
+    /// Explorer is owed back: prompt to put AutoRestartShell back, start it again and drop the
+    /// marker. If the prompt is declined, Explorer still restarts and the restore stays owed
+    /// (state file kept) for the next Machitan start. Safe to call more than once.
+    /// </summary>
     internal static void Restore()
     {
         Interlocked.Increment(ref s_generation); // Any wait still running stops here.
         bool owed = RestorePending;
-        bool restartRestored = RequestRestore(); // AutoRestartShell back to what it was, through the same task.
+        bool restartRestored = File.Exists(StatePath())
+            ? RequestRestore()
+            : true; // Nothing to put back: the elevated step never turned it off.
         bool shellRestored = true;
         try
         {
@@ -406,7 +458,9 @@ internal static class ExplorerShell
 
     /// <summary>
     /// The guardian's half of Restore: only the marker matters there (it cannot know this
-    /// run's flag). Called after the taskbar restore.
+    /// run's flag). Called after the taskbar restore. Starting explorer.exe needs no admin,
+    /// so Explorer comes back at once; the AutoRestartShell restore stays a prompt on the
+    /// next normal Machitan start. The guardian never prompts on its own.
     /// </summary>
     internal static void RestoreFromMarker()
     {
@@ -415,10 +469,48 @@ internal static class ExplorerShell
             return;
         }
 
-        Restore();
-        if (ShellExplorerPid() != 0)
+        if (ShellExplorerPid() == 0)
         {
-            Log.Info("Guardian: explorer.exe is back (Machitan had replaced it).");
+            try
+            {
+                KillForeignDesktopOwner();
+            }
+            catch (Exception)
+            {
+            }
+
+            StartShellExplorer();
+        }
+
+        bool shellBack = false;
+        for (int i = 0; i < 30 && !shellBack; i++)
+        {
+            shellBack = ShellExplorerPid() != 0;
+            if (!shellBack)
+            {
+                Thread.Sleep(100);
+            }
+        }
+
+        if (shellBack)
+        {
+            try
+            {
+                ExplorerTaskbar.Restore();
+            }
+            catch (Exception)
+            {
+            }
+
+            if (!File.Exists(StatePath()))
+            {
+                ClearMarker();
+            }
+
+            Log.Info("Guardian: explorer.exe is back (Machitan had replaced it)."
+                + (File.Exists(StatePath())
+                    ? " AutoRestartShell is still off; Machitan will ask to restore it on its next start."
+                    : string.Empty));
         }
         else
         {
@@ -657,11 +749,19 @@ internal static class ExplorerShell
 
     // userinit.exe restarts the shell explorer.exe within seconds of it dying while
     // HKLM\...\Winlogon\AutoRestartShell is not 0 (the default). Writing that value needs
-    // administrator, which Machitan does not have; the scheduled task below runs this same
-    // exe elevated, once ever (Windows asks then), and afterwards silently. The verb travels
-    // in desktop-shell.op; the original value's backup in desktop-shell.state.
+    // administrator, which Machitan does not have. Every write asks Windows at that moment
+    // (the runas verb on a short-lived Machitan.exe --desktop-shell <disable|restore>); there
+    // is no standing task a same-user process could trigger silently. The original value's
+    // backup is desktop-shell.state, kept until a restore actually succeeds.
 
-    /// <summary>Kicks off the elevation on a thread: make the task if needed, run "disable". The wait loop polls the value itself.</summary>
+    /// <summary>The two operations the elevated step accepts. Nothing else is ever passed.</summary>
+    private enum ElevatedOp
+    {
+        Disable,
+        Restore,
+    }
+
+    /// <summary>Kicks off the elevation on a thread: prompt, then "disable". The wait loop polls the value itself.</summary>
     internal static void BeginElevation()
     {
         Thread thread = new(ElevateDisable)
@@ -677,27 +777,23 @@ internal static class ExplorerShell
         int generation = Volatile.Read(ref s_generation);
         try
         {
-            if (!EnsureTask())
+            if (generation != Volatile.Read(ref s_generation))
             {
-                return; // The wait loop reports the timeout.
+                return; // Replace Explorer was turned off before the prompt even started.
+            }
+
+            int code = RunElevatedOp(ElevatedOp.Disable);
+            if (code != 0)
+            {
+                Log.Warn("Explorer: auto-restart was not turned off (the elevated step ended with "
+                    + code + ", 1223 means Windows' question was answered no); auto-restart stays on.");
+                return; // The wait loop reports the timeout and turns the setting back off.
             }
 
             if (generation != Volatile.Read(ref s_generation))
             {
-                return; // Replace Explorer was turned off while the task was being checked.
-            }
-
-            WriteOp("disable");
-            int code = AdminKeys.RunSchtasksAsync("/run /tn \"" + TaskName + "\"", elevated: false, tag: "Explorer")
-                .GetAwaiter().GetResult();
-            if (code != 0)
-            {
-                Log.Warn("Explorer: the admin task did not run (schtasks ended with " + code + "); auto-restart stays on.");
-            }
-            else if (generation != Volatile.Read(ref s_generation))
-            {
-                // The setting went off while the task ran. Put the original value back now
-                // rather than leaving auto-restart off until the next watch tick.
+                // The setting went off while the prompt was open. Put the original value back
+                // now rather than leaving auto-restart off until the next watch tick.
                 for (int i = 0; i < 30 && !File.Exists(StatePath()); i++)
                 {
                     Thread.Sleep(50);
@@ -712,7 +808,12 @@ internal static class ExplorerShell
         }
     }
 
-    /// <summary>Hands AutoRestartShell back through the same task. Does nothing when it was never turned off.</summary>
+    /// <summary>
+    /// Asks Windows to restore AutoRestartShell (one prompt, now). False when declined (1223)
+    /// or otherwise not done: the state file stays, so the restore is offered again on the
+    /// next Machitan start. A declined prompt this run is remembered and not repeated by
+    /// the watch; a fresh <see cref="BeginReplace"/> clears it.
+    /// </summary>
     private static bool RequestRestore()
     {
         try
@@ -722,12 +823,18 @@ internal static class ExplorerShell
                 return true; // Never disabled (or already restored): nothing owed.
             }
 
-            WriteOp("restore");
-            int code = AdminKeys.RunSchtasksAsync("/run /tn \"" + TaskName + "\"", elevated: false, tag: "Explorer")
-                .GetAwaiter().GetResult();
+            if (s_restorePromptDeclined)
+            {
+                return false;
+            }
+
+            int code = RunElevatedOp(ElevatedOp.Restore);
             if (code != 0)
             {
-                Log.Warn("Explorer: the admin task did not restore auto-restart (schtasks ended with " + code + "); it stays off until the next restore.");
+                s_restorePromptDeclined = true;
+                Log.Warn(code == AdminKeys.ErrorCancelled
+                    ? "Explorer: auto-restart was not restored (Windows' question was answered no); it stays off and Machitan will ask again on its next start. Explorer is being restarted anyway."
+                    : "Explorer: auto-restart was not restored (the elevated step ended with " + code + "); it stays off and Machitan will ask again on its next start. Explorer is being restarted anyway.");
                 return false;
             }
 
@@ -736,25 +843,161 @@ internal static class ExplorerShell
                 Thread.Sleep(50);
             }
 
-            return !File.Exists(StatePath());
+            if (File.Exists(StatePath()))
+            {
+                s_restorePromptDeclined = true;
+                Log.Warn("Explorer: auto-restart did not come back confirmed; it stays off and Machitan will ask again on its next start.");
+                return false;
+            }
+
+            return true;
         }
         catch (Exception ex)
         {
+            s_restorePromptDeclined = true;
             Log.Warn("Explorer: auto-restart could not be handed back.", ex);
             return false;
         }
     }
 
+    // ---------------------------------------------------------------- elevation plumbing
+
     /// <summary>
-    /// Machitan.exe --desktop-shell: the scheduled task's elevated step. Reads the op file and
-    /// applies it to the registry. No UI; returns 0 (1 on failure). Safe to run any time.
+    /// Runs Machitan.exe --desktop-shell &lt;disable|restore&gt; elevated (runas: Windows asks,
+    /// each time). Waits briefly so a "no" comes back at once. 1223 = answered no.
     /// </summary>
-    internal static int RunElevated()
+    private static int RunElevatedOp(ElevatedOp op)
+    {
+        string? exe = Environment.ProcessPath;
+        if (string.IsNullOrEmpty(exe))
+        {
+            Log.Warn("Explorer: Machitan's own path is not known; the elevated step was not started.");
+            return -1;
+        }
+
+        lock (s_elevationLock)
+        {
+            try
+            {
+                var start = new ProcessStartInfo(exe)
+                {
+                    UseShellExecute = true,
+                    Verb = "runas",
+                    WindowStyle = ProcessWindowStyle.Hidden,
+                };
+                start.ArgumentList.Add(ElevatedArgument);
+                start.ArgumentList.Add(op == ElevatedOp.Disable ? "disable" : "restore");
+                using Process? process = Process.Start(start);
+                if (process is null)
+                {
+                    return -1;
+                }
+
+                if (process.WaitForExit(120000))
+                {
+                    return process.ExitCode;
+                }
+
+                Log.Warn("Explorer: the elevated step did not finish within two minutes; Windows may still be waiting for an answer.");
+                return -2;
+            }
+            catch (System.ComponentModel.Win32Exception ex) when (ex.NativeErrorCode == AdminKeys.ErrorCancelled)
+            {
+                return AdminKeys.ErrorCancelled;
+            }
+            catch (Exception ex)
+            {
+                Log.Warn("Explorer: the elevated step could not be started.", ex);
+                return -1;
+            }
+        }
+    }
+
+    /// <summary>
+    /// Migration: delete the DesktopShell standing task earlier builds made, and delete an
+    /// AdminKeys task unless it is exactly the safe installed-copy task (Program Files,
+    /// this user, highest rights, no trigger, only --adminkeys). That valid task is the
+    /// installer's ask-once mechanism and is preserved. When the installed copy has the
+    /// option on, AdminKeys itself replaces an unsafe task, so migration leaves that one
+    /// to it and does not ask twice. Deleting needs administrator, so this asks once per
+    /// unsafe task; a "no" is logged and retried next start.
+    /// </summary>
+    internal static void RemoveLegacyStandingTasks(bool adminKeysWillRepair)
+    {
+        if (TaskExists(DesktopTaskName) == 0)
+        {
+            DeleteStandingTask(DesktopTaskName);
+        }
+
+        if (TaskExists(AdminKeys.TaskName) != 0 || adminKeysWillRepair)
+        {
+            return;
+        }
+
+        bool valid = false;
+        try
+        {
+            valid = AdminKeys.HasValidProtectedTaskAsync().GetAwaiter().GetResult();
+        }
+        catch (Exception ex)
+        {
+            Log.Warn("Migration: the AdminKeys task could not be checked; it was not trusted.", ex);
+        }
+
+        if (!valid)
+        {
+            DeleteStandingTask(AdminKeys.TaskName);
+        }
+    }
+
+    private static void DeleteStandingTask(string name)
     {
         try
         {
-            string op = ReadOp();
-            if (op == "disable")
+            var start = new ProcessStartInfo(
+                Path.Combine(Environment.SystemDirectory, "schtasks.exe"),
+                "/delete /tn \"" + name + "\" /f")
+            {
+                UseShellExecute = true,
+                Verb = "runas",
+                WindowStyle = ProcessWindowStyle.Hidden,
+            };
+            using Process? process = Process.Start(start);
+            if (process is not null && process.WaitForExit(120000) && process.ExitCode == 0)
+            {
+                Log.Info("Migration: the unsafe standing task " + name + " was deleted.");
+            }
+            else
+            {
+                Log.Warn("Migration: the unsafe standing task " + name + " could not be deleted (Windows' question was answered no, or schtasks failed); it is left in place and deletion is retried on the next start.");
+            }
+        }
+        catch (System.ComponentModel.Win32Exception ex) when (ex.NativeErrorCode == AdminKeys.ErrorCancelled)
+        {
+            Log.Info("Migration: deleting the unsafe standing task " + name + " was answered no; it stays for now and deletion is retried on the next start.");
+        }
+        catch (Exception ex)
+        {
+            Log.Warn("Migration: the unsafe standing task " + name + " could not be deleted.", ex);
+        }
+    }
+
+    /// <summary>
+    /// Machitan.exe --desktop-shell &lt;disable|restore&gt;: the one-shot elevated step, started
+    /// with runas. The operation is a strict enum (disable/restore); anything else is rejected
+    /// before touching the registry. No UI; returns 0 (1 on failure). Safe to run any time.
+    /// </summary>
+    internal static int RunElevated(string[] args)
+    {
+        try
+        {
+            if (args.Length != 2 || !TryParseOp(args[1], out ElevatedOp op))
+            {
+                Log.Warn("Explorer: the elevated step was given an unknown operation; nothing was changed.");
+                return 1;
+            }
+
+            if (op == ElevatedOp.Disable)
             {
                 // Back up the current value first (an absent value counts), then stop the restart.
                 // A second disable before a restore keeps the first backup: it is the real original.
@@ -767,9 +1010,15 @@ internal static class ExplorerShell
                 }
 
                 WriteAutoRestart(0);
+                if (!AutoRestartIsZero())
+                {
+                    Log.Error("Explorer: AutoRestartShell did not become 0; the elevated step failed.");
+                    return 1;
+                }
+
                 Log.Info("Explorer: AutoRestartShell set to 0 (was " + (current?.ToString() ?? "absent") + ").");
             }
-            else if (op == "restore")
+            else
             {
                 string? state = ReadState();
                 if (state is not null)
@@ -778,10 +1027,14 @@ internal static class ExplorerShell
                     {
                         DeleteAutoRestart();
                     }
-                    else if (int.TryParse(state, System.Globalization.NumberStyles.Integer,
-                                 System.Globalization.CultureInfo.InvariantCulture, out int original))
+                    else if (IsValidOriginal(state, out int original))
                     {
                         WriteAutoRestart(original);
+                    }
+                    else
+                    {
+                        Log.Warn("Explorer: the saved original AutoRestartShell is not understood; it was not changed.");
+                        return 1;
                     }
 
                     DeleteState();
@@ -796,6 +1049,39 @@ internal static class ExplorerShell
             Log.Error("Explorer: the elevated step failed.", ex);
             return 1;
         }
+    }
+
+    /// <summary>Only "disable" and "restore" are accepted; everything else is ignored.</summary>
+    private static bool TryParseOp(string? text, out ElevatedOp op)
+    {
+        if (string.Equals(text, "disable", StringComparison.Ordinal))
+        {
+            op = ElevatedOp.Disable;
+            return true;
+        }
+
+        if (string.Equals(text, "restore", StringComparison.Ordinal))
+        {
+            op = ElevatedOp.Restore;
+            return true;
+        }
+
+        op = default;
+        return false;
+    }
+
+    /// <summary>A saved original is the text of a DWORD from the registry, or "absent".</summary>
+    private static bool IsValidOriginal(string state, out int original)
+    {
+        if (int.TryParse(state, System.Globalization.NumberStyles.Integer,
+                System.Globalization.CultureInfo.InvariantCulture, out original)
+            && original >= 0 && original <= 1)
+        {
+            return true;
+        }
+
+        original = 0;
+        return false;
     }
 
     /// <summary>True when AutoRestartShell reads 0 (the value users can read without admin).</summary>
@@ -829,116 +1115,16 @@ internal static class ExplorerShell
         key?.DeleteValue(AutoRestartValue, throwOnMissingValue: false);
     }
 
-    // ---------------------------------------------------------------- the task and its files
+    // ---------------------------------------------------------------- legacy task query and its files
 
-    /// <summary>Makes the elevation task for this exe when missing or pointing elsewhere. Windows asks once.</summary>
-    private static bool EnsureTask()
+    /// <summary>schtasks exit code for a query: 0 when the task exists, non-zero otherwise.</summary>
+    private static int TaskExists(string name)
     {
-        string? exe = Environment.ProcessPath;
-        if (exe is null)
-        {
-            Log.Warn("Explorer: Machitan's own path is not known; the admin task was not made.");
-            return false;
-        }
-
-        try
-        {
-            AppPaths.EnsureDataFolder();
-            if (File.Exists(TaskPath())
-                && string.Equals(File.ReadAllText(TaskPath()).Trim(), exe, StringComparison.OrdinalIgnoreCase)
-                && TaskExists())
-            {
-                return true;
-            }
-        }
-        catch (Exception)
-        {
-            // Fall through to (re)making it.
-        }
-
-        string xmlPath = Path.Combine(AppPaths.DataFolder, "desktop-shell-task-" + Guid.NewGuid().ToString("N") + ".xml");
-        try
-        {
-            Directory.CreateDirectory(AppPaths.DataFolder);
-            File.WriteAllText(xmlPath, AdminKeys.TaskXml(exe, ElevatedArgument,
-                "Machitan: lets its own desktop replace Explorer without Windows starting Explorer again. Started by Machitan."), Encoding.Unicode);
-            int code = AdminKeys.RunSchtasksAsync("/create /tn \"" + TaskName + "\" /xml \"" + xmlPath + "\" /f",
-                elevated: true, tag: "Explorer").GetAwaiter().GetResult();
-            if (code != 0)
-            {
-                Log.Warn(code == 1223
-                    ? "Explorer: not replacing Explorer (Windows' admin question was answered no)."
-                    : "Explorer: Windows did not make the admin task (schtasks ended with " + code + "); auto-restart stays on.");
-                return false;
-            }
-
-            File.WriteAllText(TaskPath(), exe);
-            Log.Info("Explorer: the admin task was made (it starts " + exe + " " + ElevatedArgument + ").");
-            return true;
-        }
-        catch (Exception ex)
-        {
-            Log.Error("Explorer: the admin task could not be made.", ex);
-            return false;
-        }
-        finally
-        {
-            try
-            {
-                File.Delete(xmlPath);
-            }
-            catch (Exception)
-            {
-            }
-        }
+        return AdminKeys.RunSchtasksAsync("/query /tn \"" + name + "\"", elevated: false, tag: "Explorer")
+            .GetAwaiter().GetResult();
     }
 
-    private static bool TaskExists()
-    {
-        return AdminKeys.RunSchtasksAsync("/query /tn \"" + TaskName + "\"", elevated: false, tag: "Explorer")
-            .GetAwaiter().GetResult() == 0;
-    }
-
-    private static string OpPath() => Path.Combine(AppPaths.DataFolder, OpFile);
     private static string StatePath() => Path.Combine(AppPaths.DataFolder, StateFile);
-    private static string TaskPath() => Path.Combine(AppPaths.DataFolder, TaskFile);
-
-    private static void WriteOp(string op)
-    {
-        AppPaths.EnsureDataFolder();
-        File.WriteAllText(OpPath(), op);
-    }
-
-    /// <summary>The op the elevated step should apply; empty when there is none. The file is taken (deleted) so it runs once.</summary>
-    private static string ReadOp()
-    {
-        for (int i = 0; i < 10; i++)
-        {
-            try
-            {
-                if (File.Exists(OpPath()))
-                {
-                    string op = File.ReadAllText(OpPath()).Trim();
-                    try
-                    {
-                        File.Delete(OpPath());
-                    }
-                    catch (Exception)
-                    {
-                    }
-
-                    return op;
-                }
-            }
-            catch (Exception)
-            {
-            }
-
-            Thread.Sleep(100);
-        }
-
-        return string.Empty;
-    }
 
     private static void WriteState(string state)
     {

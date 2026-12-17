@@ -33,8 +33,21 @@
             IsSettingsVisible="False"
             OpenPaneLength="220"
             PaneDisplayMode="Left"
-            PaneTitle="Machitan"
             SelectionChanged="OnNavSelectionChanged">
+            <NavigationView.PaneHeader>
+                <!--  The app's name and version; opens About (it has no sidebar entry).  -->
+                <Button
+                    x:Name="AboutButton"
+                    Margin="8,4,8,0"
+                    HorizontalAlignment="Stretch"
+                    HorizontalContentAlignment="Left"
+                    AutomationProperties.AutomationId="SettingsAboutButton"
+                    Background="Transparent"
+                    BorderThickness="0"
+                    Click="OnAboutClicked"
+                    FontSize="20"
+                    FontWeight="SemiBold" />
+            </NavigationView.PaneHeader>
             <ScrollViewer
                 x:Name="Scroller"
                 HorizontalScrollBarVisibility="Disabled"

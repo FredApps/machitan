@@ -43,6 +43,12 @@ internal sealed class WindowCutter
         _signature = string.Empty;
     }
 
+    internal void Remove(FrameworkElement element)
+    {
+        _shapes.RemoveAll(shape => shape.Element == element);
+        _signature = string.Empty;
+    }
+
     /// <summary>Forget the last cut, so the next Update applies it again.</summary>
     internal void Invalidate()
     {

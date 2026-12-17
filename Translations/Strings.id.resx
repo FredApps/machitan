@@ -174,15 +174,45 @@
 
   </data>
 
+  <data name="CalAddEvent" xml:space="preserve">
+
+    <value>Tambah acara... (18:00 Judul)</value>
+
+  </data>
+
   <data name="CalCalendar" xml:space="preserve">
 
     <value>Kalender</value>
 
   </data>
 
+  <data name="CalCollapse" xml:space="preserve">
+
+    <value>Tutup</value>
+
+  </data>
+
+  <data name="CalDeleteEvent" xml:space="preserve">
+
+    <value>Hapus acara</value>
+
+  </data>
+
+  <data name="CalExpand" xml:space="preserve">
+
+    <value>Buka</value>
+
+  </data>
+
   <data name="CalHide" xml:space="preserve">
 
     <value>Sembunyikan kalender</value>
+
+  </data>
+
+  <data name="CalNoEvents" xml:space="preserve">
+
+    <value>Tidak ada acara.</value>
 
   </data>
 
@@ -195,6 +225,18 @@
   <data name="CalToday" xml:space="preserve">
 
     <value>Hari ini</value>
+
+  </data>
+
+  <data name="CalTomorrow" xml:space="preserve">
+
+    <value>Besok</value>
+
+  </data>
+
+  <data name="CalUpNext" xml:space="preserve">
+
+    <value>Berikutnya</value>
 
   </data>
 
@@ -1943,6 +1985,12 @@
 
   </data>
 
+  <data name="SearchSettings" xml:space="preserve">
+
+    <value>Pengaturan</value>
+
+  </data>
+
   <data name="SearchTryFiles" xml:space="preserve">
 
     <value>Cari file "{0}"</value>
@@ -2021,7 +2069,13 @@
 
   <data name="SetAdminKeysNote" xml:space="preserve">
 
-    <value>Windows bertanya sekali. Sebagian kecil Machitan lalu berjalan sebagai administrator, hanya untuk melihat tombol yang ditekan.</value>
+    <value>Windows bertanya sekali untuk menyiapkannya. Sebagian kecil Machitan lalu berjalan sebagai administrator, hanya untuk melihat tombol yang ditekan.</value>
+
+  </data>
+
+  <data name="SetAdminKeysNoteSession" xml:space="preserve">
+
+    <value>Salinan ini tidak berada di Program Files, jadi Windows bertanya setiap kali Machitan dimulai. Sebagian kecil Machitan lalu berjalan sebagai administrator, hanya untuk melihat tombol yang ditekan.</value>
 
   </data>
 
@@ -2052,6 +2106,30 @@
   <data name="SetAppNames" xml:space="preserve">
 
     <value>Nama aplikasi</value>
+
+  </data>
+
+  <data name="SetAppNamesFocused" xml:space="preserve">
+
+    <value>Label hanya aplikasi yang fokus</value>
+
+  </data>
+
+  <data name="SetAppNamesFocusedNote" xml:space="preserve">
+
+    <value>Aplikasi lain tetap ikon sampai kamu beralih ke sana.</value>
+
+  </data>
+
+  <data name="SetAppNamesTwoLines" xml:space="preserve">
+
+    <value>Bagi label jadi dua baris</value>
+
+  </data>
+
+  <data name="SetAppNamesTwoLinesNote" xml:space="preserve">
+
+    <value>Saat bilah cukup tinggi, nama panjang dibungkus, bukan dipotong.</value>
 
   </data>
 
@@ -2454,6 +2532,30 @@
   <data name="SetInfoLine" xml:space="preserve">
 
     <value>Baris info</value>
+
+  </data>
+
+  <data name="SetInfoLineDividers" xml:space="preserve">
+
+    <value>Pembatas</value>
+
+  </data>
+
+  <data name="SetInfoLineDividersNote" xml:space="preserve">
+
+    <value>Tanda | di antara bagian-bagiannya.</value>
+
+  </data>
+
+  <data name="SetInfoLineOrder" xml:space="preserve">
+
+    <value>Urutan</value>
+
+  </data>
+
+  <data name="SetInfoLineOrderNote" xml:space="preserve">
+
+    <value>Cara cuaca, waktu, dan tanggal tersusun di pil.</value>
 
   </data>
 
@@ -2948,6 +3050,18 @@
 
   </data>
 
+  <data name="SetProfileCircular" xml:space="preserve">
+
+    <value>Foto profil melingkar</value>
+
+  </data>
+
+  <data name="SetProfileCircularNote" xml:space="preserve">
+
+    <value>Lingkaran, bukan kotak membulat.</value>
+
+  </data>
+
   <data name="SetRecentItems" xml:space="preserve">
 
     <value>Item terbaru</value>
@@ -2992,6 +3106,18 @@
 
   </data>
 
+  <data name="SetProfileJoined" xml:space="preserve">
+
+    <value>Gabungkan foto profil dengan sapaan</value>
+
+  </data>
+
+  <data name="SetProfileJoinedNote" xml:space="preserve">
+
+    <value>Satu kotak, bukan dua. Mati berarti foto tetap di kotaknya sendiri.</value>
+
+  </data>
+
   <data name="SetSearch" xml:space="preserve">
 
     <value>Pencarian</value>
@@ -3031,6 +3157,18 @@
   <data name="SetSeconds" xml:space="preserve">
 
     <value>Detik</value>
+
+  </data>
+
+  <data name="SetSegmentGap" xml:space="preserve">
+
+    <value>Jarak segmen</value>
+
+  </data>
+
+  <data name="SetSegmentGapNote" xml:space="preserve">
+
+    <value>Ruang di antara segmen bilah tugas.</value>
 
   </data>
 
@@ -3662,7 +3800,7 @@
 
   <data name="StartSearchPlaceholder" xml:space="preserve">
 
-    <value>Cari aplikasi (files: untuk file)</value>
+    <value>Cari aplikasi</value>
 
   </data>
 
@@ -5148,7 +5286,7 @@
 
   <data name="DtReplaceExplorerDesc" xml:space="preserve">
 
-    <value>Desktop, wallpaper, dan ikon milik Machitan mengambil alih dari Windows Explorer. File Explorer tetap membuka folder saat dibutuhkan; mematikan opsi ini atau keluar dari Machitan mengembalikan Explorer.</value>
+    <value>Desktop, wallpaper, dan ikon milik Machitan mengambil alih dari Windows Explorer. File Explorer tetap membuka folder saat dibutuhkan; menyalakan atau mematikan opsi ini, atau keluar dari Machitan, meminta hak administrator dari Windows setiap kali. Mematikan opsi ini atau keluar dari Machitan mengembalikan Explorer.</value>
 
   </data>
 

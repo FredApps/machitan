@@ -57,14 +57,24 @@ internal static class SettingsPages
             new SettingsPage(Edge, Strings.SetPageEdge, 0xE7F4),
             new SettingsPage(Shortcuts, Strings.SetPageShortcuts, 0xE765),
             new SettingsPage(Privacy, Strings.SetPagePrivacy, 0xE72E),
-            new SettingsPage(About, Strings.SetPageAbout, 0xE946),
         });
         return pages.ToArray();
     }
 
+    /// <summary>
+    /// The About page: not in the sidebar (the "Machitan" text above the search box opens it),
+    /// but still a page for search and deep links.
+    /// </summary>
+    internal static SettingsPage AboutPage => new(About, Strings.SetPageAbout, 0xE946);
+
     /// <summary>The page with this key, or null. Hidden pages still answer: a deep link (the desktop's wallpaper row) can open one.</summary>
     internal static SettingsPage? Named(string key)
     {
+        if (key == About)
+        {
+            return AboutPage;
+        }
+
         foreach (SettingsPage page in All(showExperimental: true))
         {
             if (page.Key == key)
@@ -88,7 +98,8 @@ internal static class SettingsPages
 
         var ranked = new List<(int Rank, int Index, SettingsPage Page)>();
         SearchRank.Query rankQuery = SearchRank.Prepare(text);
-        SettingsPage[] pages = All(showExperimental);
+        var pageList = new List<SettingsPage>(All(showExperimental)) { AboutPage };
+        SettingsPage[] pages = pageList.ToArray();
         for (int i = 0; i < pages.Length; i++)
         {
             int rank = SearchRank.Of(pages[i].Name, in rankQuery);

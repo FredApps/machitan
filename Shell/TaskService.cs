@@ -26,11 +26,18 @@ internal sealed class TaskService
     private const long HSHELL_APPCOMMAND = 12;
     private const long HSHELL_WINDOWACTIVATED = 4;
 
+    private const int DebounceMs = 60;
+
     private readonly DispatcherQueueTimer _debounce;
+    private long _suspendUntil;
     private readonly List<string> _order = new();
     private readonly Dictionary<string, string> _displayNames = new(StringComparer.OrdinalIgnoreCase);
     private readonly Dictionary<nint, ProcessIdentity> _framePaths = new();
-    private readonly Dictionary<nint, (WindowAppInfo Info, long ReadAt)> _windowAppIds = new();
+
+    // shortcut: a process's identity never changes, so it is read once per process, not once
+    // per refresh, cleared whole if it somehow grows past a thousand entries.
+    private readonly Dictionary<uint, ProcessIdentity> _identityByProcess = new();
+    private readonly Dictionary<nint, (WindowAppInfo Info, long ReadAt, long FirstSeenAt)> _windowAppIds = new();
     private readonly HashSet<string> _ownIdsNoted = new(StringComparer.OrdinalIgnoreCase);
 
     private IReadOnlyList<TaskGroup> _groups = Array.Empty<TaskGroup>();
@@ -48,13 +55,20 @@ internal sealed class TaskService
     internal TaskService(DispatcherQueue queue)
     {
         _debounce = queue.CreateTimer();
-        _debounce.Interval = TimeSpan.FromMilliseconds(60);
+        _debounce.Interval = TimeSpan.FromMilliseconds(DebounceMs);
         _debounce.IsRepeating = false;
-        _debounce.Tick += (_, _) => Refresh();
+        _debounce.Tick += (_, _) =>
+        {
+            _debounce.Interval = TimeSpan.FromMilliseconds(DebounceMs);
+            Refresh();
+        };
     }
 
-    /// <summary>A window's app ID is read again after this long (apps may set it a moment after the window opens).</summary>
+    /// <summary>A window's app ID is read again after this long, while it is still young (apps may set it a moment after the window opens).</summary>
     private const long AppIdRereadMs = 3000;
+
+    /// <summary>After this long a window's app ID is settled and never read again (the entry dies with the window). Without this, any refresh more than 3 s after the last one re-reads every window's app ID over COM, stalling the UI thread in bursts (notably on Win+D).</summary>
+    private const long AppIdSettleMs = 10000;
 
     /// <summary>Raised on the UI thread when the list changed.</summary>
     internal event Action? Changed;
@@ -194,7 +208,29 @@ internal sealed class TaskService
             NoteForeground(lParam);
         }
 
+        if (Environment.TickCount64 < _suspendUntil)
+        {
+            // A Show Desktop toggle is flooding in events (every window minimising or
+            // coming back); they coalesce into the one refresh already scheduled for
+            // when the suspension ends, instead of each burst re-reading every window.
+            return;
+        }
+
         // Events come in bursts; one refresh shortly after the last one is enough.
+        _debounce.Interval = TimeSpan.FromMilliseconds(DebounceMs);
+        _debounce.Stop();
+        _debounce.Start();
+    }
+
+    /// <summary>
+    /// Holds refreshes for <paramref name="ms"/> (Show Desktop: dozens of windows changing
+    /// state at once), then refreshes once. Events during the hold are not lost: the refresh
+    /// at the end of the hold reads the settled state.
+    /// </summary>
+    internal void SuspendRefresh(long ms)
+    {
+        _suspendUntil = Environment.TickCount64 + ms;
+        _debounce.Interval = TimeSpan.FromMilliseconds(ms);
         _debounce.Stop();
         _debounce.Start();
     }
@@ -398,7 +434,12 @@ internal sealed class TaskService
             NoteForeground(User32.GetForegroundWindow());
             nint foreground = EffectiveForeground();
 
-            var identityByProcess = new Dictionary<uint, ProcessIdentity>();
+            if (_identityByProcess.Count > 1024)
+            {
+                _identityByProcess.Clear();
+            }
+
+            Dictionary<uint, ProcessIdentity> identityByProcess = _identityByProcess;
             var windowsByKey = new Dictionary<string, List<TaskWindow>>(StringComparer.OrdinalIgnoreCase);
             var identityByKey = new Dictionary<string, ProcessIdentity>(StringComparer.OrdinalIgnoreCase);
             var keysInOrderSeen = new List<string>();
@@ -525,12 +566,18 @@ internal sealed class TaskService
         }
     }
 
-    /// <summary>The window's own app ID, name and icon (read again every few seconds).</summary>
+    /// <summary>The window's own app ID, name and icon (read again every few seconds while the window is young, then settled).</summary>
     private WindowAppInfo WindowAppIdOf(nint hwnd, long now)
     {
-        if (_windowAppIds.TryGetValue(hwnd, out (WindowAppInfo Info, long ReadAt) known) && now - known.ReadAt < AppIdRereadMs)
+        long firstSeenAt = now;
+        if (_windowAppIds.TryGetValue(hwnd, out (WindowAppInfo Info, long ReadAt, long FirstSeenAt) known))
         {
-            return known.Info;
+            firstSeenAt = known.FirstSeenAt;
+            bool settled = known.Info.AppId is not null || now - known.FirstSeenAt > AppIdSettleMs;
+            if (settled || now - known.ReadAt < AppIdRereadMs)
+            {
+                return known.Info;
+            }
         }
 
         WindowAppInfo info;
@@ -544,7 +591,7 @@ internal sealed class TaskService
             info = new WindowAppInfo(null, null, null);
         }
 
-        _windowAppIds[hwnd] = (info, now);
+        _windowAppIds[hwnd] = (info, now, firstSeenAt);
         return info;
     }
 
@@ -653,7 +700,18 @@ internal sealed class TaskService
 
         try
         {
-            name = FileVersionInfo.GetVersionInfo(path).FileDescription?.Trim();
+            FileVersionInfo info = FileVersionInfo.GetVersionInfo(path);
+            name = info.FileDescription?.Trim();
+            // Some apps describe themselves with an internal dotted name ("Muse.Root");
+            // Windows' taskbar never shows that. Prefer the product name, then the file.
+            if (name is not null && name.Contains('.') && !name.Contains(' '))
+            {
+                string? product = info.ProductName?.Trim();
+                name = product is not null && product.Length > 0
+                    && !(product.Contains('.') && !product.Contains(' '))
+                    ? product
+                    : null;
+            }
         }
         catch (Exception)
         {
@@ -663,6 +721,13 @@ internal sealed class TaskService
         if (string.IsNullOrEmpty(name))
         {
             name = Path.GetFileNameWithoutExtension(path);
+        }
+
+        // The file itself can carry the dotted internal name ("Muse.Root.exe"):
+        // the brand is the first piece.
+        if (name is not null && name.Contains('.') && !name.Contains(' '))
+        {
+            name = name.Split('.')[0];
         }
 
         if (string.IsNullOrEmpty(name))

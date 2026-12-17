@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Threading.Tasks;
 using Machitan.Bar;
 using Machitan.Config;
 using Machitan.Core;
@@ -43,6 +44,13 @@ internal sealed partial class ShellHost
     private DispatcherQueue? _queue;
     private bool _shuttingDown;
 
+    /// <summary>Energy saver as Windows last reported it (null until the first report).</summary>
+    private bool? _energySaverOn;
+
+    /// <summary>Acrylic was on when Energy saver turned it off, so it comes back with it off.</summary>
+    private bool _acrylicBeforeEnergySaver;
+    private bool _turningEnergySaverOff;
+
     /// <summary>The language code the text is in now.</summary>
     private string _appliedLanguage = string.Empty;
 
@@ -53,6 +61,7 @@ internal sealed partial class ShellHost
         VolumeKeys = new VolumeKeys(() => _queue?.TryEnqueue(ShowVolumeOnDisplays));
         Tasks = new TaskService(DispatcherQueue.GetForCurrentThread());
         Tasks.ShortcutAppIds = program => Catalog.ShortcutAppIdsFor(program);
+        Desktop.Tasks = Tasks;
         Accent = new AccentService(DispatcherQueue.GetForCurrentThread());
         Custom = new CustomMode(this);
         Tray = new TrayIconService(DispatcherQueue.GetForCurrentThread());
@@ -108,6 +117,54 @@ internal sealed partial class ShellHost
     /// page, or in the bar's tray bubble. Runs while either is on (once started, until Machitan stops).
     /// </summary>
     internal TrayIconService Tray { get; }
+
+    private void OnEnergySaverChanged(bool on)
+    {
+        _energySaverOn = on;
+        if (_shuttingDown)
+        {
+            return;
+        }
+
+        if (on && Settings.Current.EnableAcrylic)
+        {
+            _acrylicBeforeEnergySaver = true;
+            Settings.Update(s => s.EnableAcrylic = false, "Energy saver");
+            Log.Info("Energy saver is on: acrylic turned off.");
+        }
+        else if (!on && _acrylicBeforeEnergySaver)
+        {
+            _acrylicBeforeEnergySaver = false;
+            Settings.Update(s => s.EnableAcrylic = true, "Energy saver");
+            Log.Info("Energy saver is off: acrylic turned back on.");
+        }
+    }
+
+    private void OnAcrylicSettingChanged()
+    {
+        if (!Settings.Current.EnableAcrylic || _energySaverOn != true || _turningEnergySaverOff || _shuttingDown)
+        {
+            return;
+        }
+
+        // The user turned acrylic on while Energy saver is on: the other way round.
+        _acrylicBeforeEnergySaver = false;
+        _turningEnergySaverOff = true;
+        _ = Task.Run(() => EnergySaverSpike.Set(false)).ContinueWith(task =>
+        {
+            _queue?.TryEnqueue(() =>
+            {
+                _turningEnergySaverOff = false;
+                if ((!task.IsCompletedSuccessfully || !task.Result) && _energySaverOn == true && Settings.Current.EnableAcrylic)
+                {
+                    // Windows kept Energy saver on, so acrylic goes back off.
+                    _acrylicBeforeEnergySaver = true;
+                    Settings.Update(s => s.EnableAcrylic = false, "Energy saver");
+                    Log.Warn("Energy saver stayed on, so acrylic turned back off.");
+                }
+            });
+        }, TaskScheduler.Default);
+    }
 
     /// <summary>Starts the tray receiver when Dynaland or the bar's tray bubble needs it.</summary>
     private void StartTrayWhenWanted()
@@ -292,7 +349,13 @@ internal sealed partial class ShellHost
         OpenSettingsAt(page);
     }
 
-    private void OpenSettingsAt(string? page)
+    /// <summary>Opens the Settings window at one page, scrolled to the row with this label.</summary>
+    internal void OpenSettings(string page, string anchorLabel)
+    {
+        OpenSettingsAt(page, anchorLabel);
+    }
+
+    private void OpenSettingsAt(string? page, string? anchorLabel = null)
     {
         if (_shuttingDown)
         {
@@ -319,7 +382,7 @@ internal sealed partial class ShellHost
 
             if (page is not null)
             {
-                _settingsWindow.GoToPage(page);
+                _settingsWindow.GoToPage(page, anchorLabel);
                 Log.Info("Settings window: page " + page + ".");
             }
 
@@ -340,7 +403,18 @@ internal sealed partial class ShellHost
     /// <summary>
     /// The calendar flyout, opened or closed by a click on the info line, or by Win+N when null.
     /// </summary>
+    /// <summary>The calendar from the bar's clock segment (info line moved into the bar).</summary>
+    internal void ToggleCalendarFromBar(BarWindow bar)
+    {
+        ToggleCalendarCore(null, bar);
+    }
+
     internal void ToggleCalendarFrom(InfoLineWindow? source)
+    {
+        ToggleCalendarCore(source, null);
+    }
+
+    private void ToggleCalendarCore(InfoLineWindow? source, BarWindow? bar)
     {
         if (_shuttingDown)
         {
@@ -359,8 +433,8 @@ internal sealed partial class ShellHost
                 }
 
                 CloseOtherPopups(_calendar);
-                UsePopupBar(null);
-                _calendar.Anchor = source ?? _infoLine;
+                UsePopupBar(bar);
+                _calendar.Anchor = bar is null ? source ?? _infoLine : null;
             }
 
             _calendar.Toggle();
@@ -548,16 +622,38 @@ internal sealed partial class ShellHost
     }
 
     /// <summary>
-    /// Settings > Shortcuts: turns the shortcuts-in-admin-apps option on (Windows asks to make
-    /// the task) or off (the helper ends; Windows asks to remove the task). True when it took.
+    /// Settings > Shortcuts: turns the shortcuts-in-admin-apps option on or off. The
+    /// installed copy starts its helper through the task the installer made, asking once
+    /// only if that task is missing or unsafe; a dev or portable copy asks for this
+    /// session. Turning it off ends the helper and leaves an installed task dormant.
+    /// True when it took: a declined prompt leaves the option off.
     /// </summary>
     internal async System.Threading.Tasks.Task<bool> SetAdminAppShortcutsAsync(bool on)
     {
         if (on)
         {
-            if (!await AdminKeys.RegisterTaskAsync())
+            if (_keyboard is null)
             {
                 return false;
+            }
+
+            // The host window first, so the helper finds the shell as soon as it starts.
+            AdminKeys? keys;
+            try
+            {
+                StartMenuWindow? menu = StartMenu;
+                keys = AdminKeys.Start(_keyboard, menu is not null ? menu.ToggleFromKeyboard : null, launchHelper: false);
+            }
+            catch (Exception ex)
+            {
+                Log.Error("Admin keys: the helper could not be started.", ex);
+                return false;
+            }
+
+            if (keys is null || !await AdminKeys.LaunchHelperAsync())
+            {
+                keys?.Dispose();
+                return false; // Answered no: the option stays off.
             }
 
             string exe = Environment.ProcessPath ?? string.Empty;
@@ -567,7 +663,6 @@ internal sealed partial class ShellHost
                 s.AdminAppShortcutsFor = exe;
                 s.AdminAppShortcutsChosen = true;
             });
-            StartAdminKeysIfOn();
             return true;
         }
 
@@ -578,7 +673,6 @@ internal sealed partial class ShellHost
             s.AdminAppShortcutsChosen = true;
         });
         AdminKeys.Current?.Dispose();
-        await AdminKeys.RemoveTaskAsync();
         return true;
     }
 
@@ -969,8 +1063,15 @@ internal sealed partial class ShellHost
         Settings.Changed += StartTrayWhenWanted;
         Settings.Changed += QueueDisplayCopies;
         Settings.Changed += OnReplaceExplorerChanged;
+        ExplorerShell.ElevationDeclined += OnExplorerElevationDeclined;
         VolumeKeys.SetOption(Settings.Current.DynalandLevels);
         Settings.Changed += () => VolumeKeys.SetOption(Settings.Current.DynalandLevels);
+
+        // Acrylic and Energy saver exclude each other: Energy saver on turns acrylic off
+        // (Energy saver disables transparency, so acrylic would render black anyway) and
+        // back on when it goes off; turning acrylic on asks Windows to turn Energy saver off.
+        Settings.Changed += OnAcrylicSettingChanged;
+        EnergySaverSpike.StartWatching(on => queue.TryEnqueue(() => OnEnergySaverChanged(on)));
         Accent.Changed += () =>
         {
             // The strip cover's accent colour (the bar and Start follow the accent themselves).
@@ -1018,6 +1119,10 @@ internal sealed partial class ShellHost
         }
 
         StartAdminKeysIfOn();
+
+        // Cleanup of unsafe standing tasks earlier builds made, and an owed
+        // AutoRestartShell restore from a killed run: both may ask Windows, off the UI thread.
+        _ = System.Threading.Tasks.Task.Run(PrepareElevationOnStart);
 
         try
         {
@@ -1272,6 +1377,7 @@ internal sealed partial class ShellHost
 
         _shuttingDown = true;
         Settings.Changed -= QueueDisplayCopies;
+        ExplorerShell.ElevationDeclined -= OnExplorerElevationDeclined;
         Log.Info("Shutdown requested.");
         Accent.Dispose();
         Updates.Stop();
@@ -1441,6 +1547,53 @@ internal sealed partial class ShellHost
     private bool _replaceBegun;
     private bool _elevationBegun;
 
+    /// <summary>
+    /// The disable prompt was answered no: Windows' question is the only way in, so the
+    /// setting goes back off and Explorer is left alone. On the UI thread (Settings update).
+    /// </summary>
+    private void OnExplorerElevationDeclined()
+    {
+        if (_shuttingDown)
+        {
+            return;
+        }
+
+        _replaceBegun = false;
+        _elevationBegun = false;
+        if (Settings.Current.ReplaceExplorer)
+        {
+            Settings.Update(s => s.ReplaceExplorer = false);
+        }
+
+        OwnDesktop?.Sync();
+    }
+
+    /// <summary>
+    /// Start of a run: delete unsafe standing tasks earlier builds made, preserving the
+    /// installed copy's valid AdminKeys task, then offer the AutoRestartShell restore when
+    /// it is owed (a declined restore from a killed run, or state left behind). Off thread:
+    /// both may ask Windows.
+    /// </summary>
+    private void PrepareElevationOnStart()
+    {
+        try
+        {
+            bool adminKeysWillRepair = AdminAppShortcutsOn && AdminKeys.IsProtectedCurrentCopy;
+            ExplorerShell.RemoveLegacyStandingTasks(adminKeysWillRepair);
+        }
+        catch (Exception ex)
+        {
+            Log.Error("Explorer: the old standing tasks could not be removed on start.", ex);
+        }
+
+        if (System.IO.File.Exists(System.IO.Path.Combine(Machitan.Core.AppPaths.DataFolder, "desktop-shell.state"))
+            && ExplorerShell.AutoRestartRestoreOwed)
+        {
+            Log.Info("Explorer: an auto-restart restore is owed from an earlier run; asking Windows to put it back now.");
+            ExplorerShell.TryRestoreOwedFromStart();
+        }
+    }
+
     private void OnReplaceExplorerChanged()
     {
         if (_shuttingDown)
@@ -1458,7 +1611,7 @@ internal sealed partial class ShellHost
                 ExplorerShell.BeginReplace(queue, () => OwnDesktop?.Sync() == true);
             }
 
-            // Windows asks for admin once (the task); the wait then sees AutoRestartShell = 0.
+            // Windows asks for admin now, at this moment; the wait then sees AutoRestartShell = 0.
             if (!_elevationBegun)
             {
                 _elevationBegun = true;

@@ -37,7 +37,7 @@
 
     <Product>Machitan</Product>
     <Description>Alternative modern shell for Windows 11</Description>
-    <Version>0.9.4</Version>
+    <Version>0.9.5</Version>
   </PropertyGroup>
 
   <ItemGroup>

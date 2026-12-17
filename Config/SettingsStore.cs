@@ -131,6 +131,10 @@ internal sealed class SettingsStore
             _document["IndicatorDisplay"] = s.IndicatorDisplay;
             _document["DockAlignment"] = s.DockAlignment.ToString();
             _document["BarSize"] = s.BarSize;
+            _document["SegmentGap"] = s.SegmentGap;
+            _document["WheelScrollReversed"] = s.WheelScrollReversed;
+            _document["WheelScrollStep"] = s.WheelScrollStep;
+            _document["UpdateVariant"] = s.UpdateVariant.ToString();
             _document["IconSize"] = s.IconSize;
             _document["Opacity"] = s.Opacity;
             _document["EnableAcrylic"] = s.EnableAcrylic;
@@ -141,6 +145,8 @@ internal sealed class SettingsStore
             _document.Remove("SegmentOrder");
             _document["SearchPlace"] = s.SearchPlace.ToString();
             _document["DockLabels"] = s.DockLabels;
+            _document["DockLabelsFocusedOnly"] = s.DockLabelsFocusedOnly;
+            _document["DockLabelsTwoLines"] = s.DockLabelsTwoLines;
             _document["ShowStartOnBar"] = s.ShowStartOnBar;
             _document["ShowAppsOnBar"] = s.ShowAppsOnBar;
             _document["TrayOnBar"] = s.TrayOnBar;
@@ -156,6 +162,8 @@ internal sealed class SettingsStore
             _document["InfoLineShowSeconds"] = s.InfoLineShowSeconds;
             _document["InfoLineShowWeather"] = s.InfoLineShowWeather;
             _document["InfoLineCorner"] = s.InfoLineCorner.ToString();
+            _document["InfoLineOrder"] = s.InfoLineOrder.ToString();
+            _document["InfoLineDividers"] = s.InfoLineDividers;
             _document["WeatherUseManualPlace"] = s.WeatherUseManualPlace;
             _document["WeatherPlaceName"] = s.WeatherPlaceName;
             _document["WeatherLatitude"] = s.WeatherLatitude;
@@ -214,6 +222,12 @@ internal sealed class SettingsStore
             _document["FolderOrder"] = s.FolderOrder;
             _document["StartMostUsed"] = s.StartMostUsed;
             _document["StartMostUsedCollapsed"] = s.StartMostUsedCollapsed;
+            _document["StartProfileJoined"] = s.StartProfileJoined;
+            _document["StartProfileCircular"] = s.StartProfileCircular;
+            _document["StartLeftWidth"] = s.StartLeftWidth;
+            _document["StartAppsWidth"] = s.StartAppsWidth;
+            _document["StartAvatarWidth"] = s.StartAvatarWidth;
+            _document["StartMenuHeight"] = s.StartMenuHeight;
             _document["CustomStartButton"] = s.CustomStartButton;
             _document["StartButtonPicture"] = s.StartButtonPicture;
             _document["StartButtonPictureHover"] = s.StartButtonPictureHover;
@@ -385,6 +399,42 @@ internal sealed class SettingsStore
             NoteUnreadable(document, "BarSize");
         }
 
+        if (TryInt(document["SegmentGap"], out int segmentGap))
+        {
+            s.SegmentGap = segmentGap;
+        }
+        else
+        {
+            NoteUnreadable(document, "SegmentGap");
+        }
+
+        if (TryBool(document["WheelScrollReversed"], out bool wheelReversed))
+        {
+            s.WheelScrollReversed = wheelReversed;
+        }
+        else
+        {
+            NoteUnreadable(document, "WheelScrollReversed");
+        }
+
+        if (TryInt(document["WheelScrollStep"], out int wheelStep))
+        {
+            s.WheelScrollStep = wheelStep;
+        }
+        else
+        {
+            NoteUnreadable(document, "WheelScrollStep");
+        }
+
+        if (TryEnum(document["UpdateVariant"], out UpdateVariant updateVariant))
+        {
+            s.UpdateVariant = updateVariant;
+        }
+        else
+        {
+            NoteUnreadable(document, "UpdateVariant");
+        }
+
         if (TryInt(document["IconSize"], out int iconSize))
         {
             s.IconSize = iconSize;
@@ -509,6 +559,24 @@ internal sealed class SettingsStore
         else
         {
             NoteUnreadable(document, "InfoLineShowWeather");
+        }
+
+        if (TryEnum(document["InfoLineOrder"], out InfoLineOrder infoOrder))
+        {
+            s.InfoLineOrder = infoOrder;
+        }
+        else
+        {
+            NoteUnreadable(document, "InfoLineOrder");
+        }
+
+        if (TryBool(document["InfoLineDividers"], out bool infoDividers))
+        {
+            s.InfoLineDividers = infoDividers;
+        }
+        else
+        {
+            NoteUnreadable(document, "InfoLineDividers");
         }
 
         if (TryEnum(document["InfoLineCorner"], out ScreenCorner infoCorner))
@@ -917,6 +985,24 @@ internal sealed class SettingsStore
             NoteUnreadable(document, "DockLabels");
         }
 
+        if (TryBool(document["DockLabelsFocusedOnly"], out bool labelsFocused))
+        {
+            s.DockLabelsFocusedOnly = labelsFocused;
+        }
+        else
+        {
+            NoteUnreadable(document, "DockLabelsFocusedOnly");
+        }
+
+        if (TryBool(document["DockLabelsTwoLines"], out bool labelsTwoLines))
+        {
+            s.DockLabelsTwoLines = labelsTwoLines;
+        }
+        else
+        {
+            NoteUnreadable(document, "DockLabelsTwoLines");
+        }
+
         if (TryBool(document["ShowStartOnBar"], out bool startOnBar))
         {
             s.ShowStartOnBar = startOnBar;
@@ -978,6 +1064,60 @@ internal sealed class SettingsStore
         else
         {
             NoteUnreadable(document, "StartMostUsedCollapsed");
+        }
+
+        if (TryBool(document["StartProfileJoined"], out bool profileJoined))
+        {
+            s.StartProfileJoined = profileJoined;
+        }
+        else
+        {
+            NoteUnreadable(document, "StartProfileJoined");
+        }
+
+        if (TryBool(document["StartProfileCircular"], out bool profileCircular))
+        {
+            s.StartProfileCircular = profileCircular;
+        }
+        else
+        {
+            NoteUnreadable(document, "StartProfileCircular");
+        }
+
+        if (TryInt(document["StartLeftWidth"], out int startLeftWidth))
+        {
+            s.StartLeftWidth = startLeftWidth;
+        }
+        else
+        {
+            NoteUnreadable(document, "StartLeftWidth");
+        }
+
+        if (TryInt(document["StartAppsWidth"], out int startAppsWidth))
+        {
+            s.StartAppsWidth = startAppsWidth;
+        }
+        else
+        {
+            NoteUnreadable(document, "StartAppsWidth");
+        }
+
+        if (TryInt(document["StartAvatarWidth"], out int startAvatarWidth))
+        {
+            s.StartAvatarWidth = startAvatarWidth;
+        }
+        else
+        {
+            NoteUnreadable(document, "StartAvatarWidth");
+        }
+
+        if (TryInt(document["StartMenuHeight"], out int startMenuHeight))
+        {
+            s.StartMenuHeight = startMenuHeight;
+        }
+        else
+        {
+            NoteUnreadable(document, "StartMenuHeight");
         }
 
         if (TryBool(document["CustomStartButton"], out bool ownStartPictures))

@@ -41,6 +41,7 @@ public sealed partial class CalendarFlyout : FlyoutWindow
     private readonly TextBlock _weather;
     private readonly TextBlock _weatherDetail;
     private readonly Grid _weekStrip;
+    private readonly TextBlock _monthYear;
     private readonly TextBlock _expandText;
     private readonly FontIcon _expandIcon;
     private readonly Button _expand;
@@ -190,8 +191,14 @@ public sealed partial class CalendarFlyout : FlyoutWindow
             Padding = new Thickness(InnerPadDip, 12, InnerPadDip, 12),
             Spacing = 10,
         };
+        _monthYear = new TextBlock
+        {
+            FontSize = 15,
+            FontWeight = FontWeights.SemiBold,
+        };
         agenda.Children.Add(agendaHeader);
         agenda.Children.Add(agendaView.Root);
+        agenda.Children.Add(_monthYear);
         agenda.Children.Add(_weekStrip);
         agenda.Children.Add(_calendar);
 
@@ -213,7 +220,7 @@ public sealed partial class CalendarFlyout : FlyoutWindow
     private static double ContentWidthDip => CalendarWidthDip + (2 * InnerPadDip);
 
     private double ContentHeightDip => HeaderHeightDip + AgendaHeightDip + BoxGapDip
-        + (_collapsed ? WeekHeightDip + 10 : _calendarHeightDip + 10);
+        + (_collapsed ? WeekHeightDip + 40 : _calendarHeightDip + 10);
 
     /// <summary>Win+N: open, or close when already open.</summary>
     internal void Toggle()
@@ -266,6 +273,7 @@ public sealed partial class CalendarFlyout : FlyoutWindow
         // The week row is the calendar collapsed; expanding swaps it for the month.
         _calendar.Visibility = collapsed ? Visibility.Collapsed : Visibility.Visible;
         _weekStrip.Visibility = collapsed ? Visibility.Visible : Visibility.Collapsed;
+        _monthYear.Visibility = collapsed ? Visibility.Visible : Visibility.Collapsed;
         _expandIcon.Glyph = ((char)(collapsed ? UnfoldGlyph : FoldGlyph)).ToString();
         _expandText.Text = collapsed ? Strings.CalExpand : Strings.CalCollapse;
 
@@ -327,6 +335,7 @@ public sealed partial class CalendarFlyout : FlyoutWindow
     private void BuildWeekStrip()
     {
         DateTime today = DateTime.Today;
+        _monthYear.Text = today.ToString("MMMM yyyy", CultureInfo.CurrentCulture);
         _weekShownFor = today;
         int sinceMonday = ((int)today.DayOfWeek + 6) % 7;
         DateTime monday = today.AddDays(-sinceMonday);

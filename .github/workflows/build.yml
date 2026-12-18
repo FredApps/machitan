@@ -5,8 +5,10 @@ name: Build installers
 # (x64/ARM64, Full/Trimmed), then Inno Setup. The installers are uploaded
 # as an artifact on every run. Pushing a tag like v0.9.4 also creates the
 # GitHub release (a pre-release) with the four installers attached.
-# The installers are not signed: signing needs a certificate, which the
-# runner does not have. Run it from the Actions tab, or push a tag.
+# Signing: SignPath Foundation (free for open source) signs the four
+# installers when the SIGNPATH_* variables and the SIGNPATH_API_TOKEN secret
+# exist (see SIGNING.md). Until then the steps are skipped and the
+# installers are unsigned. Run it from the Actions tab, or push a tag.
 
 permissions:
   contents: write
@@ -58,6 +60,38 @@ jobs:
           ISCC.exe /DEdition=Trimmed /DArch=x64 "installer\Machitan.iss"
           ISCC.exe /DEdition=Full /DArch=ARM64 "installer\Machitan.iss"
           ISCC.exe /DEdition=Trimmed /DArch=ARM64 "installer\Machitan.iss"
+
+      # SignPath signs the uploaded artifact and hands it back; the signed
+      # installers then replace the unsigned ones before upload/release.
+      - name: Upload unsigned installers for signing
+        if: vars.SIGNPATH_ORGANIZATION_ID != ''
+        id: unsigned
+        uses: actions/upload-artifact@v5
+        with:
+          name: Machitan-Setup-unsigned
+          path: publish\Machitan-Setup-*.exe
+          if-no-files-found: error
+
+      - name: Sign installers with SignPath
+        if: vars.SIGNPATH_ORGANIZATION_ID != ''
+        uses: signpath/github-action-submit-signing-request@v1
+        with:
+          api-token: ${{ secrets.SIGNPATH_API_TOKEN }}
+          organization-id: ${{ vars.SIGNPATH_ORGANIZATION_ID }}
+          project-slug: ${{ vars.SIGNPATH_PROJECT_SLUG }}
+          signing-policy-slug: ${{ vars.SIGNPATH_SIGNING_POLICY_SLUG }}
+          artifact-configuration-slug: ${{ vars.SIGNPATH_ARTIFACT_CONFIGURATION_SLUG }}
+          github-artifact-id: ${{ steps.unsigned.outputs.artifact-id }}
+          wait-for-completion: true
+          output-artifact-directory: signed
+
+      - name: Use the signed installers
+        if: vars.SIGNPATH_ORGANIZATION_ID != ''
+        shell: powershell
+        run: |
+          $signed = Get-ChildItem signed -Filter 'Machitan-Setup-*.exe' -Recurse
+          if ($signed.Count -ne 4) { throw "Expected 4 signed installers, got $($signed.Count)" }
+          foreach ($file in $signed) { Copy-Item $file.FullName "publish\$($file.Name)" -Force }
 
       - name: Upload installer (x64 Full)
         uses: actions/upload-artifact@v5

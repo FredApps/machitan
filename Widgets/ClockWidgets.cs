@@ -300,6 +300,7 @@ internal sealed class ClockCalendarWidget : ClockWidget
     private CalendarView? _calendar;
     private Viewbox? _fit;
     private Grid? _weekStrip;
+    private TextBlock? _monthYear;
     private Button? _expand;
     private TextBlock? _expandText;
     private TextBlock? _weather;
@@ -370,8 +371,17 @@ internal sealed class ClockCalendarWidget : ClockWidget
         panel.Children.Add(_expand);
         Grid.SetRow(agendaView.Root, 2);
         panel.Children.Add(agendaView.Root);
+        _monthYear = new TextBlock
+        {
+            FontSize = 15,
+            FontWeight = FontWeights.SemiBold,
+            Text = DateTime.Today.ToString("MMMM yyyy", CultureInfo.CurrentCulture),
+        };
+        var collapsedArea = new StackPanel { Spacing = 4 };
+        collapsedArea.Children.Add(_monthYear);
+        collapsedArea.Children.Add(_weekStrip);
         var calendarArea = new Grid();
-        calendarArea.Children.Add(_weekStrip);
+        calendarArea.Children.Add(collapsedArea);
         calendarArea.Children.Add(_fit);
         Grid.SetRow(calendarArea, 3);
         panel.Children.Add(calendarArea);
@@ -446,9 +456,9 @@ internal sealed class ClockCalendarWidget : ClockWidget
             _fit.Visibility = expanded ? Visibility.Visible : Visibility.Collapsed;
         }
 
-        if (_weekStrip is not null)
+        if (_weekStrip?.Parent is FrameworkElement collapsedArea)
         {
-            _weekStrip.Visibility = expanded ? Visibility.Collapsed : Visibility.Visible;
+            collapsedArea.Visibility = expanded ? Visibility.Collapsed : Visibility.Visible;
         }
 
         if (_expandText is not null)
@@ -529,13 +539,18 @@ internal sealed class ClockCalendarWidget : ClockWidget
             _fit.Child = _calendar;
         }
 
-        if (_weekStrip is not null && _weekStrip.Parent is Grid area)
+        if (_weekStrip is not null && _weekStrip.Parent is StackPanel area)
         {
             Grid fresh = MakeWeekStrip();
-            fresh.Visibility = _weekStrip.Visibility;
+            int index = area.Children.IndexOf(_weekStrip);
             area.Children.Remove(_weekStrip);
-            area.Children.Insert(0, fresh);
+            area.Children.Insert(index, fresh);
             _weekStrip = fresh;
+        }
+
+        if (_monthYear is not null)
+        {
+            _monthYear.Text = today.ToString("MMMM yyyy", CultureInfo.CurrentCulture);
         }
     }
 }

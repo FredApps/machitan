@@ -36,14 +36,14 @@ public sealed partial class BarWindow : Window
 {
     private const int PillInsetDip = 14;
     private const int EdgeMarginDip = 16;
-    private const int RegionSlackPx = 2;
+    private const int RegionSlackPx = 8;
 
     /// <summary>
     /// Empty space between the window's edge and the segments. Windows 11 draws a thin outline
     /// along a window's edge; with this space, the edge lies outside the region cut, so the
     /// outline is cut away with the rest of the empty area.
     /// </summary>
-    private const double WindowPadDip = 4;
+    private const double WindowPadDip = 8;
     private const uint AppBarCallbackMessage = User32.WM_APP + 0x51;
 
     private const int AutoHideDelayMs = 800;
@@ -443,6 +443,13 @@ public sealed partial class BarWindow : Window
     {
         SyncDock(rebuild: false);
         UpdateDesktopStrip();
+    }
+
+    /// <summary>Remakes every segment fill, for when acrylic returns after Energy saver.</summary>
+    internal void RebuildFills()
+    {
+        _barLook = string.Empty;
+        OnSettingsChanged();
     }
 
     private void OnSettingsChanged()
@@ -1762,7 +1769,7 @@ public sealed partial class BarWindow : Window
             return;
         }
 
-        CustomMenus.MakePlain(menu);
+        CustomMenus.MakeThemed(menu, _host.Settings.Current, IsDarkTheme());
         menu.Items.Clear();
         var customize = new Microsoft.UI.Xaml.Controls.MenuFlyoutItem { Text = Strings.BarCustomize };
         Microsoft.UI.Xaml.Automation.AutomationProperties.SetName(customize, Strings.BarCustomizeName);

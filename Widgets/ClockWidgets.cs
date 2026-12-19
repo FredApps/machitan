@@ -297,7 +297,7 @@ internal sealed class ClockCalendarWidget : ClockWidget
     /// <summary>The calendar's own width: three-letter day names fit (as the Win+N calendar).</summary>
     private const double CalendarWidthDip = 336;
 
-    private CalendarView? _calendar;
+    private MonthCalendarView? _calendar;
     private Viewbox? _fit;
     private Grid? _weekStrip;
     private TextBlock? _monthYear;
@@ -322,7 +322,7 @@ internal sealed class ClockCalendarWidget : ClockWidget
         _calendar = MakeCalendar();
         _fit = new Viewbox
         {
-            Child = _calendar,
+            Child = _calendar.Root,
             Stretch = Stretch.Uniform,
             StretchDirection = StretchDirection.DownOnly,
             VerticalAlignment = VerticalAlignment.Top,
@@ -398,25 +398,10 @@ internal sealed class ClockCalendarWidget : ClockWidget
         }
     }
 
-    /// <summary>A fresh month calendar, showing today.</summary>
-    private static CalendarView MakeCalendar()
+    /// <summary>A fresh month calendar, showing today. Pages horizontally.</summary>
+    private static MonthCalendarView MakeCalendar()
     {
-        var calendar = new CalendarView
-        {
-            Width = CalendarWidthDip,
-            DayOfWeekFormat = CalendarDayNames.Format,
-            FirstDayOfWeek = Windows.Globalization.DayOfWeek.Monday,
-            SelectionMode = CalendarViewSelectionMode.None,
-            IsTodayHighlighted = true,
-            IsOutOfScopeEnabled = true,
-            Background = new SolidColorBrush(Colors.Transparent),
-            BorderThickness = new Thickness(0),
-        };
-        AutomationProperties.SetName(calendar, Strings.CalCalendar);
-
-        // Its day names stay on one line ("Mon", not "Mo / n").
-        CalendarDayNames.Fit(calendar, "Calendar widget");
-        return calendar;
+        return new MonthCalendarView(AccentColor);
     }
 
     internal override void SetShown(bool shown)
@@ -536,7 +521,7 @@ internal sealed class ClockCalendarWidget : ClockWidget
         {
             _calendar = MakeCalendar();
             _calendar.SetDisplayDate(new DateTimeOffset(today));
-            _fit.Child = _calendar;
+            _fit.Child = _calendar.Root;
         }
 
         if (_weekStrip is not null && _weekStrip.Parent is StackPanel area)

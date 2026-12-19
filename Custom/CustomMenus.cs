@@ -37,6 +37,31 @@ internal static class CustomMenus
     }
 
     /// <summary>
+    /// Machitan's own menu look: the surfaces' fill (acrylic when on), slight border,
+    /// medium radius, so a right-click menu matches the bar it came from.
+    /// </summary>
+    internal static void MakeThemed(MenuFlyout menu, Machitan.Config.ShellSettings settings, bool dark)
+    {
+        var style = new Style(typeof(MenuFlyoutPresenter));
+        style.Setters.Add(new Setter(FrameworkElement.RequestedThemeProperty,
+            dark ? ElementTheme.Dark : ElementTheme.Light));
+        // Translucent like the surfaces. An AcrylicBrush here falls back to solid
+        // black in a popup, which is not the same material at all.
+        byte alpha = (byte)System.Math.Round(settings.Opacity * 255);
+        Brush fill = new SolidColorBrush(dark
+            ? ColorHelper.FromArgb(alpha, 32, 32, 32)
+            : ColorHelper.FromArgb(alpha, 243, 243, 243));
+
+        style.Setters.Add(new Setter(Control.BackgroundProperty, fill));
+        style.Setters.Add(new Setter(Control.BorderBrushProperty, new SolidColorBrush(dark
+            ? ColorHelper.FromArgb(0x2E, 255, 255, 255)
+            : ColorHelper.FromArgb(0x1F, 0, 0, 0))));
+        style.Setters.Add(new Setter(Control.BorderThicknessProperty, new Thickness(1)));
+        style.Setters.Add(new Setter(Control.CornerRadiusProperty, new CornerRadius(Radii.Medium)));
+        menu.MenuFlyoutPresenterStyle = style;
+    }
+
+    /// <summary>
     /// Fills <paramref name="menu"/> for custom mode: Settings and Remove for <paramref name="target"/>
     /// (when there is one), then Done.
     /// </summary>

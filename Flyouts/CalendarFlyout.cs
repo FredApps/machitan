@@ -45,7 +45,7 @@ public sealed partial class CalendarFlyout : FlyoutWindow
     private readonly TextBlock _expandText;
     private readonly FontIcon _expandIcon;
     private readonly Button _expand;
-    private readonly CalendarView _calendar;
+    private readonly MonthCalendarView _calendar;
     private readonly DispatcherQueueTimer _clock;
     private bool _collapsed;
     private DateTime _selectedDay = DateTime.Today;
@@ -168,23 +168,13 @@ public sealed partial class CalendarFlyout : FlyoutWindow
 
         var agendaView = new AgendaView(() => _selectedDay);
 
-        _calendar = new CalendarView
+        _calendar = new MonthCalendarView(() => Host.Accent.Current);
+        _calendar.DayPicked += picked =>
         {
-            Width = CalendarWidthDip,
-            DayOfWeekFormat = CalendarDayNames.Format,
-            FirstDayOfWeek = Windows.Globalization.DayOfWeek.Monday,
-            SelectionMode = CalendarViewSelectionMode.None,
-            IsTodayHighlighted = true,
-            IsOutOfScopeEnabled = true,
-            Background = new SolidColorBrush(Colors.Transparent),
-            BorderThickness = new Thickness(0),
-            HorizontalAlignment = HorizontalAlignment.Center,
+            _selectedDay = picked;
+            BuildWeekStrip();
         };
-        AutomationProperties.SetName(_calendar, Strings.CalCalendar);
-
-        // Its day names stay on one line ("Mon", not "Mo / n").
-        CalendarDayNames.Fit(_calendar, "Calendar");
-        _calendar.SizeChanged += (_, e) => OnCalendarSized(e.NewSize.Height);
+        _calendar.Root.SizeChanged += (_, e) => OnCalendarSized(e.NewSize.Height);
 
         var agenda = new StackPanel
         {
@@ -200,7 +190,7 @@ public sealed partial class CalendarFlyout : FlyoutWindow
         agenda.Children.Add(agendaView.Root);
         agenda.Children.Add(_monthYear);
         agenda.Children.Add(_weekStrip);
-        agenda.Children.Add(_calendar);
+        agenda.Children.Add(_calendar.Root);
 
         var body = new StackPanel { Spacing = BoxGapDip };
         body.Children.Add(MakeBox(header, BoxRadius));
@@ -271,7 +261,7 @@ public sealed partial class CalendarFlyout : FlyoutWindow
     {
         _collapsed = collapsed;
         // The week row is the calendar collapsed; expanding swaps it for the month.
-        _calendar.Visibility = collapsed ? Visibility.Collapsed : Visibility.Visible;
+        _calendar.Root.Visibility = collapsed ? Visibility.Collapsed : Visibility.Visible;
         _weekStrip.Visibility = collapsed ? Visibility.Visible : Visibility.Collapsed;
         _monthYear.Visibility = collapsed ? Visibility.Visible : Visibility.Collapsed;
         _expandIcon.Glyph = ((char)(collapsed ? UnfoldGlyph : FoldGlyph)).ToString();

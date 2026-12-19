@@ -50,6 +50,7 @@ internal sealed partial class ShellHost
     /// <summary>Acrylic was on when Energy saver turned it off, so it comes back with it off.</summary>
     private bool _acrylicBeforeEnergySaver;
     private bool _turningEnergySaverOff;
+    private bool _acrylicUserOverride;
 
     /// <summary>The language code the text is in now.</summary>
     private string _appliedLanguage = string.Empty;
@@ -126,28 +127,138 @@ internal sealed partial class ShellHost
             return;
         }
 
-        if (on && Settings.Current.EnableAcrylic)
+        if (!on && _acrylicUserOverride)
+        {
+            // Status broadcasts flap off/on within seconds; only a settled
+            // off ends the user's override.
+            var clear = _queue?.CreateTimer();
+            if (clear is not null)
+            {
+                clear.Interval = TimeSpan.FromSeconds(15);
+                clear.IsRepeating = false;
+                clear.Tick += (_, _) =>
+                {
+                    clear.Stop();
+                    if (_energySaverOn != true)
+                    {
+                        _acrylicUserOverride = false;
+                    }
+                };
+                clear.Start();
+            }
+        }
+
+        if (on && Settings.Current.EnableAcrylic && !_acrylicUserOverride)
         {
             _acrylicBeforeEnergySaver = true;
-            Settings.Update(s => s.EnableAcrylic = false, "Energy saver");
+            Settings.Update(s =>
+            {
+                s.EnableAcrylic = false;
+                s.AcrylicRestorePending = true;
+            }, "Energy saver");
             Log.Info("Energy saver is on: acrylic turned off.");
         }
-        else if (!on && _acrylicBeforeEnergySaver)
+        else if (!on && (_acrylicBeforeEnergySaver || Settings.Current.AcrylicRestorePending || Settings.Current.EnableAcrylic))
         {
+            // Acrylic controllers made in the moment transparency returns render
+            // black fallback and never refresh, so wait for Windows to settle,
+            // then restore (or cycle, if acrylic was already on) so every fill
+            // is remade against working transparency.
+            bool restore = _acrylicBeforeEnergySaver || Settings.Current.AcrylicRestorePending;
             _acrylicBeforeEnergySaver = false;
-            Settings.Update(s => s.EnableAcrylic = true, "Energy saver");
-            Log.Info("Energy saver is off: acrylic turned back on.");
+            var timer = _queue?.CreateTimer();
+            if (timer is null)
+            {
+                return;
+            }
+
+            timer.Interval = TimeSpan.FromMilliseconds(1500);
+            timer.IsRepeating = false;
+            timer.Tick += (_, _) =>
+            {
+                timer.Stop();
+                if (_shuttingDown || _energySaverOn == true)
+                {
+                    return;
+                }
+
+                if (!restore && Settings.Current.EnableAcrylic)
+                {
+                    Settings.Update(s => s.EnableAcrylic = false, "Energy saver");
+                }
+
+                Settings.Update(s =>
+                {
+                    s.EnableAcrylic = true;
+                    s.AcrylicRestorePending = false;
+                }, "Energy saver");
+                Log.Info("Energy saver is off: acrylic turned back on.");
+
+                // Controllers alive from before (made while transparency was off) are
+                // stuck in Fallback (black); have them recheck against the returning policy.
+                PersistentAcrylicBackdrop.NotifyPolicyReturned();
+
+                // The bar's fills were made at startup, before transparency
+                // returned; remake them once things have settled.
+                var rebuild = _queue?.CreateTimer();
+                if (rebuild is not null)
+                {
+                    rebuild.Interval = TimeSpan.FromMilliseconds(2500);
+                    rebuild.IsRepeating = false;
+                    rebuild.Tick += (_, _) =>
+                    {
+                        rebuild.Stop();
+                        if (!_shuttingDown && Settings.Current.EnableAcrylic)
+                        {
+                            // Recreate the controllers alive from before the rebuild,
+                            // then remake the fills (fresh controllers of their own).
+                            PersistentAcrylicBackdrop.NotifyPolicyReturned();
+                            _bar?.RebuildFills();
+                        }
+                    };
+                    rebuild.Start();
+
+                // Windows' transparency return can lag the saver-off broadcast by
+                // seconds (measured branch: controllers report Active at once while
+                // still rendering black). One late recreation pass, once the policy
+                // has surely returned, heals brushes made in the lag window.
+                var late = _queue?.CreateTimer();
+                if (late is not null)
+                {
+                    late.Interval = TimeSpan.FromSeconds(12);
+                    late.IsRepeating = false;
+                    late.Tick += (_, _) =>
+                    {
+                        late.Stop();
+                        if (!_shuttingDown && Settings.Current.EnableAcrylic)
+                        {
+                            PersistentAcrylicBackdrop.NotifyPolicyReturned();
+                        }
+                    };
+                    late.Start();
+                }
+                }
+            };
+            timer.Start();
         }
     }
 
     private void OnAcrylicSettingChanged()
     {
+        if (Settings.Current.EnableAcrylic && Settings.Current.AcrylicRestorePending && _energySaverOn != true)
+        {
+            Settings.Update(s => s.AcrylicRestorePending = false, "Energy saver");
+        }
+
         if (!Settings.Current.EnableAcrylic || _energySaverOn != true || _turningEnergySaverOff || _shuttingDown)
         {
             return;
         }
 
         // The user turned acrylic on while Energy saver is on: the other way round.
+        // Their choice wins until Energy saver next turns off, whatever the
+        // status broadcasts say in between.
+        _acrylicUserOverride = true;
         _acrylicBeforeEnergySaver = false;
         _turningEnergySaverOff = true;
         _ = Task.Run(() => EnergySaverSpike.Set(false)).ContinueWith(task =>
@@ -157,10 +268,9 @@ internal sealed partial class ShellHost
                 _turningEnergySaverOff = false;
                 if ((!task.IsCompletedSuccessfully || !task.Result) && _energySaverOn == true && Settings.Current.EnableAcrylic)
                 {
-                    // Windows kept Energy saver on, so acrylic goes back off.
-                    _acrylicBeforeEnergySaver = true;
-                    Settings.Update(s => s.EnableAcrylic = false, "Energy saver");
-                    Log.Warn("Energy saver stayed on, so acrylic turned back off.");
+                    // Windows kept Energy saver on. The user's acrylic choice stands
+                    // anyway: flipping it back off read as acrylic staying black.
+                    Log.Warn("Energy saver stayed on; acrylic left on as chosen.");
                 }
             });
         }, TaskScheduler.Default);

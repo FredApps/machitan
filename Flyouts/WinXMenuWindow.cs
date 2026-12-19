@@ -103,7 +103,42 @@ public sealed partial class WinXMenuWindow : FlyoutWindow
 
         Fill();
         Place();
+        AnimateOpen();
         DispatcherQueue.TryEnqueue(() => FocusRow(_main, 0, FocusState.Programmatic));
+    }
+
+    /// <summary>The right-click menu's opening feel: a short fade and rise.</summary>
+    private void AnimateOpen()
+    {
+        if (!Machitan.Visuals.Motion.IsOn(Host.Settings.Current))
+        {
+            return;
+        }
+
+        try
+        {
+            Microsoft.UI.Composition.Visual visual =
+                Microsoft.UI.Xaml.Hosting.ElementCompositionPreview.GetElementVisual(_mainBox);
+            Microsoft.UI.Composition.Compositor compositor = visual.Compositor;
+            var fade = compositor.CreateScalarKeyFrameAnimation();
+            fade.InsertKeyFrame(0f, 0f);
+            fade.InsertKeyFrame(1f, 1f);
+            fade.Duration = TimeSpan.FromMilliseconds(140);
+            visual.StartAnimation("Opacity", fade);
+
+            // MenuFlyout grows from its anchor corner; match it: scale up from the
+            // bottom-left (the Start button side) while fading in.
+            visual.CenterPoint = new System.Numerics.Vector3(0f, (float)_mainBox.ActualHeight, 0f);
+            var grow = compositor.CreateVector3KeyFrameAnimation();
+            grow.InsertKeyFrame(0f, new System.Numerics.Vector3(0.92f, 0.92f, 1f));
+            grow.InsertKeyFrame(1f, System.Numerics.Vector3.One);
+            grow.Duration = TimeSpan.FromMilliseconds(140);
+            visual.StartAnimation("Scale", grow);
+        }
+        catch (Exception ex)
+        {
+            Log.Warn("The Win+X menu opening animation could not run.", ex);
+        }
     }
 
     private protected override void OnHiding()
@@ -214,6 +249,12 @@ public sealed partial class WinXMenuWindow : FlyoutWindow
         MenuRow opener = AddRow(_main, _mainRows, Strings.WinXShutDownMenu, run: null, opensSub: true);
         _subOpener = opener.Button;
         AddRow(_main, _mainRows, Strings.WinXDesktop, () => Host.Desktop.Toggle(Host.Tasks.Groups));
+
+        // The bar right-click menu's options, so they are reachable from here too.
+        AddSeparator(_mainRows);
+        AddRow(_main, _mainRows, Strings.BarCustomize, () => Host.Custom.Enter());
+        AddRow(_main, _mainRows, Strings.BarSettings, () => Host.OpenSettings());
+        AddRow(_main, _mainRows, Strings.BarExit, () => Host.Shutdown());
 
         foreach (PowerChoice choice in PowerActions.WinXChoices())
         {

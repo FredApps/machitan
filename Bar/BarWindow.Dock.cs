@@ -927,7 +927,7 @@ public sealed partial class BarWindow
                 return;
             }
 
-            CustomMenus.MakePlain(menu);
+            CustomMenus.MakeThemed(menu, _host.Settings.Current, IsDarkTheme());
 
             if (item.PinKey is string pinKey)
             {

@@ -164,7 +164,7 @@
 
   <data name="BarSettings" xml:space="preserve">
 
-    <value>Settings</value>
+    <value>Machitan Settings</value>
 
   </data>
 
@@ -4552,6 +4552,9 @@
   <data name="WgRssAdd" xml:space="preserve">
     <value>Add</value>
   </data>
+  <data name="WgRssAllFeeds" xml:space="preserve">
+    <value>All feeds</value>
+  </data>
   <data name="WgRssAutoRefresh" xml:space="preserve">
     <value>Refresh automatically</value>
   </data>
@@ -4570,14 +4573,26 @@
   <data name="WgRssInterval" xml:space="preserve">
     <value>Refresh every</value>
   </data>
+  <data name="WgRssInvalid" xml:space="preserve">
+    <value>That does not look like a feed address</value>
+  </data>
+  <data name="WgRssMixed" xml:space="preserve">
+    <value>All feeds mixed, latest first</value>
+  </data>
   <data name="WgRssNone" xml:space="preserve">
     <value>No feeds yet. Add one below to see its headlines.</value>
+  </data>
+  <data name="WgRssPages" xml:space="preserve">
+    <value>One page per feed</value>
   </data>
   <data name="WgRssRefresh" xml:space="preserve">
     <value>Refresh</value>
   </data>
   <data name="WgRssRemove" xml:space="preserve">
     <value>Remove this feed</value>
+  </data>
+  <data name="WgRssView" xml:space="preserve">
+    <value>View</value>
   </data>
   <data name="WgSysCpu" xml:space="preserve">
     <value>CPU</value>

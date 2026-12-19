@@ -164,7 +164,7 @@
 
   <data name="BarSettings" xml:space="preserve">
 
-    <value>Pengaturan</value>
+    <value>Pengaturan Machitan</value>
 
   </data>
 
@@ -4552,6 +4552,9 @@
   <data name="WgRssAdd" xml:space="preserve">
     <value>Tambah</value>
   </data>
+  <data name="WgRssAllFeeds" xml:space="preserve">
+    <value>Semua feed</value>
+  </data>
   <data name="WgRssAutoRefresh" xml:space="preserve">
     <value>Segarkan otomatis</value>
   </data>
@@ -4570,14 +4573,26 @@
   <data name="WgRssInterval" xml:space="preserve">
     <value>Segarkan setiap</value>
   </data>
+  <data name="WgRssInvalid" xml:space="preserve">
+    <value>Itu tidak terlihat seperti alamat feed</value>
+  </data>
+  <data name="WgRssMixed" xml:space="preserve">
+    <value>Semua feed dicampur, terbaru dulu</value>
+  </data>
   <data name="WgRssNone" xml:space="preserve">
     <value>Belum ada umpan. Tambahkan satu di bawah untuk melihat beritanya.</value>
+  </data>
+  <data name="WgRssPages" xml:space="preserve">
+    <value>Satu halaman per feed</value>
   </data>
   <data name="WgRssRefresh" xml:space="preserve">
     <value>Segarkan</value>
   </data>
   <data name="WgRssRemove" xml:space="preserve">
     <value>Hapus umpan ini</value>
+  </data>
+  <data name="WgRssView" xml:space="preserve">
+    <value>Tampilan</value>
   </data>
   <data name="WgSysCpu" xml:space="preserve">
     <value>CPU</value>

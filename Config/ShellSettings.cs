@@ -233,9 +233,37 @@ public sealed record ShellSettings
 
     public int IconSize { get; set; } = 24;
 
-    public double Opacity { get; set; } = 0.9;
+    /// <summary>Opacity with acrylic on. Remembered separately from the plain fill's.</summary>
+    public double AcrylicOpacity { get; set; } = 0.9;
+
+    /// <summary>Opacity with acrylic off. Remembered separately from acrylic's.</summary>
+    public double PlainOpacity { get; set; } = 0.9;
+
+    /// <summary>
+    /// The active mode's opacity: acrylic's while acrylic is on, the plain fill's while
+    /// it is off. Toggling acrylic swaps which value this reads, so each mode comes
+    /// back at the opacity it was left at.
+    /// </summary>
+    public double Opacity
+    {
+        get => EnableAcrylic ? AcrylicOpacity : PlainOpacity;
+        set
+        {
+            if (EnableAcrylic)
+            {
+                AcrylicOpacity = value;
+            }
+            else
+            {
+                PlainOpacity = value;
+            }
+        }
+    }
 
     public bool EnableAcrylic { get; set; } = true;
+
+    /// <summary>Energy saver turned acrylic off; turn it back on when Energy saver goes off, even across restarts.</summary>
+    public bool AcrylicRestorePending { get; set; }
 
     /// <summary>
     /// Start, the tray box and the bar appear and go at once, with no motion (Visuals/Motion.cs).
@@ -793,12 +821,18 @@ public sealed record ShellSettings
         WheelScrollStep = Math.Clamp(WheelScrollStep, MinWheelScrollStep, MaxWheelScrollStep);
         IconSize = Math.Clamp(IconSize, MinIconSize, MaxIconSize);
 
-        if (double.IsNaN(Opacity) || double.IsInfinity(Opacity))
+        if (double.IsNaN(AcrylicOpacity) || double.IsInfinity(AcrylicOpacity))
         {
-            Opacity = 0.9;
+            AcrylicOpacity = 0.9;
         }
 
-        Opacity = Math.Clamp(Opacity, MinOpacity, MaxOpacity);
+        if (double.IsNaN(PlainOpacity) || double.IsInfinity(PlainOpacity))
+        {
+            PlainOpacity = 0.9;
+        }
+
+        AcrylicOpacity = Math.Clamp(AcrylicOpacity, MinOpacity, MaxOpacity);
+        PlainOpacity = Math.Clamp(PlainOpacity, MinOpacity, MaxOpacity);
 
         if (!Enum.IsDefined(Theme))
         {

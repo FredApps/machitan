@@ -52,6 +52,7 @@ public sealed partial class SettingsWindow : Window
     {
         _host = host;
         InitializeComponent();
+        Machitan.Visuals.ScrollbarAutoHide.Attach(Scroller);
 
         // Machitan's title bar (logo and name); Windows keeps the window's buttons.
         Title = Strings.SetWindowTitle;

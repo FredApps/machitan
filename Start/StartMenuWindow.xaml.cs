@@ -65,7 +65,7 @@ public sealed partial class StartMenuWindow : Window
     private const double MenuHeightDip = 480;
     private const double MinMenuWidthDip = 400;
     private const double MinMenuHeightDip = 300;
-    private const double PadDip = 4;
+    private const double PadDip = 8;
     private const double GapToBarDip = 8;
 
     // Radius scale: 16 large surfaces, 10 medium controls, 8 small inner buttons; search is a capsule.
@@ -90,14 +90,12 @@ public sealed partial class StartMenuWindow : Window
     private const int MostUsedCount = 5;
     private const int CategoryNameMax = 40;
 
-    // Opening and closing (Visuals/Motion.cs), timed like Windows 11's own Start: a small
-    // rise from the bar's side while fading in over 300 ms (the fade rides the decelerate
-    // curve, so it is front-loaded and the panel is there at once), and a quicker sink
-    // and fade out over 200 ms.
-    private const float OpenFromDip = 20;
-    private const int OpenMs = 300;
-    private const float CloseToDip = 20;
-    private const int CloseMs = 200;
+    // Opening and closing (Visuals/Motion.cs): Start rises from the bar's side and fades in,
+    // and sinks back and fades out, as Windows' Start does.
+    private const float OpenFromDip = 40;
+    private const int OpenMs = 250;
+    private const float CloseToDip = 24;
+    private const int CloseMs = 150;
 
     private static readonly string UnpinGlyph = ((char)0xE77A).ToString();
     private static readonly string MoreGlyph = ((char)0xE712).ToString();
@@ -178,6 +176,8 @@ public sealed partial class StartMenuWindow : Window
     private string _query = string.Empty;
     private string _folderLook = string.Empty;
     private int _popupsOpen;
+    private DispatcherQueueTimer? _pressWatch;
+    private bool _buttonWasDown;
     private AppRow? _asking;
     private StartAppFolder? _openFolder;
     private TextBlock? _folderNameText;
@@ -240,6 +240,11 @@ public sealed partial class StartMenuWindow : Window
 
         // Text from the string table (the XAML's own text is the English fallback).
         ApplyChromeText();
+
+        ScrollbarAutoHide.Attach(PinnedScroller);
+        ScrollbarAutoHide.Attach(AppsList);
+        ScrollbarAutoHide.Attach(FilesList);
+        ScrollbarAutoHide.Attach(SettingsList);
 
         SeeThrough.Prepare(this, _hwnd, alwaysOnTop: true);
         _subclass = new WindowSubclass(_hwnd, OnWindowMessage);
@@ -471,13 +476,22 @@ public sealed partial class StartMenuWindow : Window
 
             _host.Catalog.RefreshIfStale(ListIconPixels, _dark);
 
-            // Place, start the motion and show first (as Windows' Start does): the
-            // compositor clock starts now, so the content rebuild below happens while
-            // the panel is already arriving instead of delaying its first frame.
-            // Animated: the cut is lifted while the boxes move (else their edges would
-            // clip). Still on screen means it was closing: it turns back from where it is.
+            SearchInput.Text = string.Empty;
+            UserName.Text = Greeting();
+            HideLetterGrid();
+            RebuildMostUsed();
+            _tab = SearchTab.Apps;
+            _autoJumped = false;
+            _autoJumpDone = false;
+            ParseQuery();
+            ApplyFilter();
+            ResetPowerPanel();
             PlaceAboveBar();
             _cutter.Invalidate();
+
+            // Animated: the cut is lifted while the boxes move (else their edges would clip),
+            // and the motion starts before the window shows, so its first frame is already the
+            // start of it. Still on screen means it was closing: it turns back from where it is.
             Layout.IsHitTestVisible = true;
             if (Motion.IsOn(_host.Settings.Current))
             {
@@ -510,27 +524,9 @@ public sealed partial class StartMenuWindow : Window
 
             // Opened by the Win key, Windows may not hand over the keyboard by itself.
             WindowActivator.BringToFront(_hwnd);
-
-            // Fresh content. Clearing the search box fires its text-changed handler,
-            // which already re-parses and re-filters; only when it was already empty
-            // (no event) is the filter run here, so the list is not rebuilt twice.
-            bool hadText = SearchInput.Text.Length > 0;
-            SearchInput.Text = string.Empty;
-            UserName.Text = Greeting();
-            HideLetterGrid();
-            RebuildMostUsed();
-            _tab = SearchTab.Apps;
-            _autoJumped = false;
-            _autoJumpDone = false;
-            if (!hadText)
-            {
-                ParseQuery();
-                ApplyFilter();
-            }
-
-            ResetPowerPanel();
             HideFolderView();
             _open = true;
+            WatchPresses(true);
             Log.Info("Start menu opened.");
             RaiseOpenChanged(true);
 
@@ -562,6 +558,7 @@ public sealed partial class StartMenuWindow : Window
 
         EndDrag(apply: false);
         _open = false;
+        WatchPresses(false);
         _fileSearch?.Cancel();
         if (Motion.IsOn(_host.Settings.Current) && User32.IsWindowVisible(_hwnd))
         {
@@ -604,6 +601,76 @@ public sealed partial class StartMenuWindow : Window
     }
 
     // ---------------------------------------------------------------- window plumbing
+
+    /// <summary>
+    /// A press on another Machitan window (Settings, say) closes Start. Focus loss alone
+    /// does not: clicking Settings does not deactivate Start the way clicking another app
+    /// does, so, like the flyouts, watch presses while open.
+    /// </summary>
+    private void WatchPresses(bool open)
+    {
+        if (!open)
+        {
+            _pressWatch?.Stop();
+            return;
+        }
+
+        if (_pressWatch is null)
+        {
+            _pressWatch = DispatcherQueue.CreateTimer();
+            _pressWatch.Interval = TimeSpan.FromMilliseconds(30);
+            _pressWatch.IsRepeating = true;
+            _pressWatch.Tick += (_, _) => CheckPress();
+        }
+
+        _buttonWasDown = AnyButtonDown();
+        _pressWatch.Start();
+    }
+
+    private void CheckPress()
+    {
+        bool down = AnyButtonDown();
+        bool pressed = down && !_buttonWasDown;
+        _buttonWasDown = down;
+        if (!pressed || !_open || _popupsOpen > 0 || !User32.GetCursorPos(out POINT at))
+        {
+            return;
+        }
+
+        if (User32.GetWindowRect(_hwnd, out RECT mine) && mine.Contains(at, 0))
+        {
+            return;
+        }
+
+        nint hit = User32.WindowFromPoint(at);
+        nint top = hit == 0 ? 0 : User32.GetAncestor(hit, User32.GA_ROOTOWNER);
+        if (top == 0 || top == _hwnd)
+        {
+            return;
+        }
+
+        nint popup = User32.GetAncestor(hit, User32.GA_ROOT);
+        if (WindowInfo.GetClassName(popup).StartsWith("Xaml_WindowedPopup", StringComparison.Ordinal))
+        {
+            return;
+        }
+
+        User32.GetWindowThreadProcessId(top, out uint processId);
+        if (processId != (uint)Environment.ProcessId)
+        {
+            return;
+        }
+
+        Log.Info("Start menu: closed by a press on another part of Machitan.");
+        HideMenu();
+        _closedByFocusLossAt = Environment.TickCount64;
+    }
+
+    private static bool AnyButtonDown()
+    {
+        return (User32.GetAsyncKeyState(User32.VK_LBUTTON) & 0x8000) != 0
+            || (User32.GetAsyncKeyState(User32.VK_RBUTTON) & 0x8000) != 0;
+    }
 
     private void OnActivated(object sender, WindowActivatedEventArgs args)
     {
@@ -3521,6 +3588,7 @@ public sealed partial class StartMenuWindow : Window
             HorizontalScrollMode = ScrollMode.Disabled,
             VerticalScrollBarVisibility = ScrollBarVisibility.Auto,
         };
+        ScrollbarAutoHide.Attach(scroller);
         scroller.Content = grid;
         Grid.SetRow(scroller, 1);
         panel.Children.Add(scroller);

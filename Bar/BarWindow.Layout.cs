@@ -611,6 +611,18 @@ public sealed partial class BarWindow
             }
         };
         AttachDrag(start, DragKind.StartGroup);
+
+        // Right-click on Start is the Win+X menu, as on Windows; the bar's own
+        // right-click menu is for everywhere else on the bar.
+        start.ContextRequested += (_, e) =>
+        {
+            e.Handled = true;
+            if (!_host.Custom.IsOn)
+            {
+                _host.UsePopupBar(this);
+                _host.ToggleWinXMenu();
+            }
+        };
         _startButton = start;
         ApplyStartHeld(_host.StartMenu?.IsOpen == true);
         row.Children.Add(start);

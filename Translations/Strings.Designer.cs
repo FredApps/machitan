@@ -12858,6 +12858,15 @@ namespace Machitan {
         }
         
         /// <summary>
+        ///   Looks up a localized string similar to All feeds.
+        /// </summary>
+        internal static string WgRssAllFeeds {
+            get {
+                return ResourceManager.GetString("WgRssAllFeeds", resourceCulture);
+            }
+        }
+        
+        /// <summary>
         ///   Looks up a localized string similar to Refresh automatically.
         /// </summary>
         internal static string WgRssAutoRefresh {
@@ -12912,11 +12921,38 @@ namespace Machitan {
         }
         
         /// <summary>
+        ///   Looks up a localized string similar to That does not look like a feed address.
+        /// </summary>
+        internal static string WgRssInvalid {
+            get {
+                return ResourceManager.GetString("WgRssInvalid", resourceCulture);
+            }
+        }
+        
+        /// <summary>
+        ///   Looks up a localized string similar to All feeds mixed, latest first.
+        /// </summary>
+        internal static string WgRssMixed {
+            get {
+                return ResourceManager.GetString("WgRssMixed", resourceCulture);
+            }
+        }
+        
+        /// <summary>
         ///   Looks up a localized string similar to No feeds yet. Add one below to see its headlines..
         /// </summary>
         internal static string WgRssNone {
             get {
                 return ResourceManager.GetString("WgRssNone", resourceCulture);
+            }
+        }
+        
+        /// <summary>
+        ///   Looks up a localized string similar to One page per feed.
+        /// </summary>
+        internal static string WgRssPages {
+            get {
+                return ResourceManager.GetString("WgRssPages", resourceCulture);
             }
         }
         
@@ -12935,6 +12971,15 @@ namespace Machitan {
         internal static string WgRssRemove {
             get {
                 return ResourceManager.GetString("WgRssRemove", resourceCulture);
+            }
+        }
+        
+        /// <summary>
+        ///   Looks up a localized string similar to View.
+        /// </summary>
+        internal static string WgRssView {
+            get {
+                return ResourceManager.GetString("WgRssView", resourceCulture);
             }
         }
         

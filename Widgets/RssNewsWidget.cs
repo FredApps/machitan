@@ -27,6 +27,7 @@ internal sealed class RssNewsWidget : WidgetView
     private const string ShowImagesKey = "Images";
     private const string AutoKey = "AutoRefresh";
     private const string IntervalKey = "RefreshMinutes";
+    private const string ViewKey = "View";
     private const int MaxFeeds = 10;
 
     /// <summary>The media namespace (media:thumbnail, media:content).</summary>
@@ -34,6 +35,7 @@ internal sealed class RssNewsWidget : WidgetView
 
     private readonly DispatcherQueueTimer _tick;
     private bool _busy;
+    private bool _refreshPending;
     private bool _shown;
     private int _appliedCount = -1;
     private int _appliedInterval = -1;
@@ -41,6 +43,13 @@ internal sealed class RssNewsWidget : WidgetView
     private List<FeedResult> _feeds = new();
     private StackPanel? _list;
     private TextBlock? _empty;
+    private TextBlock? _headerTitle;
+    private Button? _prevFeed;
+    private Button? _nextFeed;
+    private int _page = -1; // -1: all feeds mixed; else the feed's index
+    private bool _showGrid;
+    private int _mixedPage;
+    private int _mixedPages = 1;
 
     internal RssNewsWidget(ShellHost host, WidgetItem item)
         : base(host, item)
@@ -77,12 +86,15 @@ internal sealed class RssNewsWidget : WidgetView
 
         // The add-a-feed row stays at the bottom, below the headlines; the refresh button
         // sits in the card's header row (HeaderAction), before the "..." button.
-        var panel = new Grid();
+        var panel = new Grid { RowSpacing = 6 };
+        panel.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
         panel.RowDefinitions.Add(new RowDefinition { Height = new GridLength(1, GridUnitType.Star) });
         panel.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
+        panel.Children.Add(HeaderBar());
+        Grid.SetRow(scroller, 1);
         panel.Children.Add(scroller);
         Grid addRow = AddRow();
-        Grid.SetRow(addRow, 1);
+        Grid.SetRow(addRow, 2);
         panel.Children.Add(addRow);
         _appliedCount = Count();
         _appliedInterval = IntervalMinutes();
@@ -111,6 +123,9 @@ internal sealed class RssNewsWidget : WidgetView
     internal override FrameworkElement BuildOptions()
     {
         return OptionsPanel(
+            Choice(Strings.WgRssView, ViewKey, "mixed",
+                ("mixed", Strings.WgRssMixed),
+                ("pages", Strings.WgRssPages)),
             Switch(Strings.WgRssImages, ShowImagesKey, false),
             Choice(Strings.WgRssCount, CountKey, "5",
                 ("3", "3"),
@@ -200,6 +215,8 @@ internal sealed class RssNewsWidget : WidgetView
     {
         if (_busy)
         {
+            // A feed added mid-fetch must not be lost: fetch again when this run ends.
+            _refreshPending = true;
             return;
         }
 
@@ -223,6 +240,11 @@ internal sealed class RssNewsWidget : WidgetView
         finally
         {
             _busy = false;
+            if (_refreshPending)
+            {
+                _refreshPending = false;
+                _ = RefreshAsync();
+            }
         }
     }
 
@@ -407,6 +429,85 @@ internal sealed class RssNewsWidget : WidgetView
         return DateTimeOffset.TryParse(text.Trim(), CultureInfo.InvariantCulture, DateTimeStyles.None, out DateTimeOffset when) ? when : null;
     }
 
+    private bool PagesMode => Option(ViewKey, "mixed") == "pages";
+
+    /// <summary>The header: the current view's title (click for the favicon grid) and page arrows.</summary>
+    private Grid HeaderBar()
+    {
+        _headerTitle = new TextBlock
+        {
+            FontWeight = FontWeights.SemiBold,
+            FontSize = 13,
+            TextTrimming = TextTrimming.CharacterEllipsis,
+            VerticalAlignment = VerticalAlignment.Center,
+        };
+        var title = new Button
+        {
+            Content = _headerTitle,
+            Padding = new Thickness(4, 2, 4, 2),
+            Background = new SolidColorBrush(Microsoft.UI.Colors.Transparent),
+            BorderThickness = new Thickness(0),
+            HorizontalAlignment = HorizontalAlignment.Left,
+        };
+        title.Click += (_, _) =>
+        {
+            _showGrid = !_showGrid;
+            Show();
+        };
+        _prevFeed = ArrowButton(0xE76B, () => StepPage(-1));
+        _nextFeed = ArrowButton(0xE76C, () => StepPage(1));
+        var bar = new Grid { ColumnSpacing = 4 };
+        bar.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+        bar.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+        bar.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+        bar.Children.Add(title);
+        Grid.SetColumn(_prevFeed, 1);
+        bar.Children.Add(_prevFeed);
+        Grid.SetColumn(_nextFeed, 2);
+        bar.Children.Add(_nextFeed);
+        return bar;
+    }
+
+    private static Button ArrowButton(int glyph, Action run)
+    {
+        var button = new Button
+        {
+            Content = new FontIcon { Glyph = char.ConvertFromUtf32(glyph), FontSize = 12 },
+            Width = 28,
+            Height = 24,
+            Padding = new Thickness(0),
+            Background = new SolidColorBrush(Microsoft.UI.Colors.Transparent),
+            BorderThickness = new Thickness(0),
+            CornerRadius = new CornerRadius(6),
+        };
+        button.Click += (_, _) => run();
+        return button;
+    }
+
+    /// <summary>Pages loop forever: past the last feed comes the first again.</summary>
+    private void StepPage(int step)
+    {
+        if (_feeds.Count == 0)
+        {
+            return;
+        }
+
+        _showGrid = false;
+        if (_page < 0)
+        {
+            // Mixed pages stop at both ends, no loop.
+            _mixedPage = Math.Clamp(_mixedPage + step, 0, _mixedPages - 1);
+        }
+        else
+        {
+            _page = ((_page + step) % _feeds.Count + _feeds.Count) % _feeds.Count;
+        }
+
+        Show();
+    }
+
+    private string FeedTitle(FeedResult feed) => feed.Title.Length > 0 ? feed.Title : FeedHost(feed.Url);
+
     private void Show()
     {
         if (_list is null || _empty is null)
@@ -415,6 +516,40 @@ internal sealed class RssNewsWidget : WidgetView
         }
 
         _list.Children.Clear();
+        if (_page >= _feeds.Count)
+        {
+            _page = PagesMode && _feeds.Count > 0 ? 0 : -1;
+        }
+
+        if (PagesMode && _page < 0 && _feeds.Count > 0)
+        {
+            _page = 0;
+        }
+
+        _mixedPages = Math.Max(1, (_feeds.Sum(feed => feed.Items.Count) + 9) / 10);
+        _mixedPage = Math.Clamp(_mixedPage, 0, _mixedPages - 1);
+        if (_headerTitle is not null)
+        {
+            _headerTitle.Text = _page >= 0 && _page < _feeds.Count
+                ? FeedTitle(_feeds[_page])
+                : _mixedPages > 1
+                    ? $"{Strings.WgRssAllFeeds} \u00B7 {_mixedPage + 1}/{_mixedPages}"
+                    : Strings.WgRssAllFeeds;
+        }
+
+        Visibility arrows = (_page >= 0 ? _feeds.Count > 1 : _mixedPages > 1)
+            ? Visibility.Visible
+            : Visibility.Collapsed;
+        if (_prevFeed is not null)
+        {
+            _prevFeed.Visibility = arrows;
+        }
+
+        if (_nextFeed is not null)
+        {
+            _nextFeed.Visibility = arrows;
+        }
+
         if (_feeds.Count == 0)
         {
             _empty.Visibility = Visibility.Visible;
@@ -423,99 +558,241 @@ internal sealed class RssNewsWidget : WidgetView
         }
 
         _empty.Visibility = Visibility.Collapsed;
-        bool images = ShowImages();
-        foreach (FeedResult feed in _feeds)
+        if (_showGrid)
         {
-            string title = feed.Title.Length > 0 ? feed.Title : FeedHost(feed.Url);
-            var header = new Grid { ColumnSpacing = 4 };
-            header.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
-            header.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
-            var name = new TextBlock
+            ShowGrid();
+            return;
+        }
+
+        bool images = ShowImages();
+        if (_page >= 0)
+        {
+            ShowFeed(_feeds[_page], images, withSource: false);
+            return;
+        }
+
+        // Mixed: every subscription together, latest first.
+        var mixed = _feeds
+            .SelectMany(feed => feed.Items.Select(item => (Feed: feed, Item: item)))
+            .OrderByDescending(entry => entry.Item.When ?? DateTimeOffset.MinValue)
+            .Skip(_mixedPage * 10)
+            .Take(10)
+            .ToList();
+        foreach (FeedResult failed in _feeds.Where(feed => feed.Failed))
+        {
+            _list.Children.Add(FailedLine(failed));
+        }
+
+        foreach (var entry in mixed)
+        {
+            _list.Children.Add(ItemRow(entry.Feed, entry.Item, images, withSource: true));
+        }
+    }
+
+    private void ShowFeed(FeedResult feed, bool images, bool withSource)
+    {
+        if (feed.Failed)
+        {
+            _list!.Children.Add(FailedLine(feed));
+            return;
+        }
+
+        foreach (var item in feed.Items)
+        {
+            _list!.Children.Add(ItemRow(feed, item, images, withSource));
+        }
+    }
+
+    private TextBlock FailedLine(FeedResult feed)
+    {
+        return new TextBlock
+        {
+            Text = FeedTitle(feed) + ": " + Strings.WgRssFailed,
+            FontSize = 12,
+            Opacity = 0.7,
+            TextWrapping = TextWrapping.Wrap,
+        };
+    }
+
+    /// <summary>Every subscription as a favicon tile with its name below; picking one opens its page.</summary>
+    private void ShowGrid()
+    {
+        var grid = new Grid { ColumnSpacing = 8, RowSpacing = 8 };
+        for (int i = 0; i < 4; i++)
+        {
+            grid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+        }
+
+        int tile = 0;
+        void AddTile(FrameworkElement content, string name, Action pick, string? removeUrl)
+        {
+            var cell = new Grid();
+            var button = new Button
             {
-                Text = title,
-                FontWeight = FontWeights.SemiBold,
-                FontSize = 13,
-                TextTrimming = TextTrimming.CharacterEllipsis,
-                VerticalAlignment = VerticalAlignment.Center,
+                Content = content,
+                Padding = new Thickness(4),
+                Background = new SolidColorBrush(Microsoft.UI.Colors.Transparent),
+                BorderThickness = new Thickness(0),
+                CornerRadius = new CornerRadius(8),
+                HorizontalAlignment = HorizontalAlignment.Stretch,
             };
-            var remove = new Button
+            AutomationProperties.SetName(button, name);
+            button.Click += (_, _) => pick();
+            cell.Children.Add(button);
+            if (removeUrl is not null)
             {
-                Content = new FontIcon { Glyph = "\uE711", FontSize = 11 },
-                Padding = new Thickness(6, 4, 6, 4),
-                MinWidth = 28,
-                MinHeight = 24,
-            };
-            AutomationProperties.SetName(remove, Strings.WgRssRemove);
-            remove.Click += (_, _) => RemoveFeed(feed.Url);
-            header.Children.Add(name);
-            Grid.SetColumn(remove, 1);
-            header.Children.Add(remove);
-            _list.Children.Add(header);
-
-            if (feed.Failed)
-            {
-                _list.Children.Add(new TextBlock
+                var remove = new Button
                 {
-                    Text = Strings.WgRssFailed,
-                    FontSize = 12,
-                    Opacity = 0.7,
-                    TextWrapping = TextWrapping.Wrap,
-                });
-                continue;
-            }
-
-            foreach (var item in feed.Items)
-            {
-                string headline = item.Title;
-                string link = item.Link;
-                var text = new TextBlock
-                {
-                    Text = headline,
-                    TextWrapping = TextWrapping.Wrap,
-                    FontSize = 13,
-                };
-                var button = new HyperlinkButton
-                {
-                    Content = text,
-                    HorizontalAlignment = HorizontalAlignment.Stretch,
-                    HorizontalContentAlignment = HorizontalAlignment.Left,
-                    Padding = new Thickness(0),
-                    FontSize = 13,
-                };
-                AutomationProperties.SetName(button, headline);
-                button.Click += (_, _) => { _ = Launcher.Start(link); };
-                if (!images || item.Image.Length == 0)
-                {
-                    _list.Children.Add(button);
-                    continue;
-                }
-
-                var row = new Grid { ColumnSpacing = 8 };
-                row.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
-                row.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
-                var thumb = new Image
-                {
-                    Width = 48,
-                    Height = 48,
-                    Stretch = Stretch.UniformToFill,
+                    Content = new FontIcon { Glyph = "\uE711", FontSize = 9 },
+                    Padding = new Thickness(4),
+                    MinWidth = 20,
+                    MinHeight = 20,
+                    HorizontalAlignment = HorizontalAlignment.Right,
                     VerticalAlignment = VerticalAlignment.Top,
                 };
-                thumb.ImageFailed += (_, _) => { thumb.Visibility = Visibility.Collapsed; };
-                try
-                {
-                    thumb.Source = new BitmapImage(new Uri(item.Image)) { DecodePixelWidth = 96 };
-                }
-                catch (Exception)
-                {
-                    thumb.Visibility = Visibility.Collapsed;
-                }
-
-                row.Children.Add(thumb);
-                Grid.SetColumn(button, 1);
-                row.Children.Add(button);
-                _list.Children.Add(row);
+                AutomationProperties.SetName(remove, Strings.WgRssRemove);
+                string url = removeUrl;
+                remove.Click += (_, _) => RemoveFeed(url);
+                cell.Children.Add(remove);
             }
+
+            Grid.SetColumn(cell, tile % 4);
+            Grid.SetRow(cell, tile / 4);
+            if (tile % 4 == 0)
+            {
+                grid.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
+            }
+
+            grid.Children.Add(cell);
+            tile++;
         }
+
+        var allFace = new StackPanel { Spacing = 4, HorizontalAlignment = HorizontalAlignment.Center };
+        allFace.Children.Add(new FontIcon { Glyph = "\uE8C4", FontSize = 28, HorizontalAlignment = HorizontalAlignment.Center });
+        allFace.Children.Add(TileName(Strings.WgRssAllFeeds));
+        AddTile(allFace, Strings.WgRssAllFeeds, () =>
+        {
+            _page = -1;
+            _mixedPage = 0;
+            _showGrid = false;
+            Show();
+        }, removeUrl: null);
+
+        for (int i = 0; i < _feeds.Count; i++)
+        {
+            FeedResult feed = _feeds[i];
+            int index = i;
+            var face = new StackPanel { Spacing = 4, HorizontalAlignment = HorizontalAlignment.Center };
+            var icon = new Image { Width = 32, Height = 32, HorizontalAlignment = HorizontalAlignment.Center };
+            icon.ImageFailed += (_, _) => { icon.Visibility = Visibility.Collapsed; };
+            try
+            {
+                var uri = new Uri(feed.Url);
+                icon.Source = new BitmapImage(new Uri(uri.Scheme + "://" + uri.Host + "/favicon.ico"))
+                {
+                    DecodePixelWidth = 64,
+                };
+            }
+            catch (Exception)
+            {
+                icon.Visibility = Visibility.Collapsed;
+            }
+
+            face.Children.Add(icon);
+            face.Children.Add(TileName(FeedTitle(feed)));
+            AddTile(face, FeedTitle(feed), () =>
+            {
+                _page = index;
+                _showGrid = false;
+                Show();
+            }, feed.Url);
+        }
+
+        _list!.Children.Add(grid);
+    }
+
+    private static TextBlock TileName(string name)
+    {
+        return new TextBlock
+        {
+            Text = name,
+            FontSize = 11,
+            TextAlignment = TextAlignment.Center,
+            TextWrapping = TextWrapping.Wrap,
+            MaxLines = 2,
+            TextTrimming = TextTrimming.CharacterEllipsis,
+            HorizontalAlignment = HorizontalAlignment.Center,
+        };
+    }
+
+    private FrameworkElement ItemRow(
+        FeedResult feed,
+        (string Title, string Link, DateTimeOffset? When, string Image) item,
+        bool images,
+        bool withSource)
+    {
+        string headline = item.Title;
+        string link = item.Link;
+        var text = new TextBlock
+        {
+            Text = headline,
+            TextWrapping = TextWrapping.Wrap,
+            FontSize = 13,
+        };
+        FrameworkElement content = text;
+        if (withSource)
+        {
+            var stack = new StackPanel { Spacing = 1 };
+            stack.Children.Add(new TextBlock
+            {
+                Text = FeedTitle(feed),
+                FontSize = 11,
+                Opacity = 0.65,
+                TextTrimming = TextTrimming.CharacterEllipsis,
+            });
+            stack.Children.Add(text);
+            content = stack;
+        }
+
+        var button = new HyperlinkButton
+        {
+            Content = content,
+            HorizontalAlignment = HorizontalAlignment.Stretch,
+            HorizontalContentAlignment = HorizontalAlignment.Left,
+            Padding = new Thickness(0),
+            FontSize = 13,
+        };
+        AutomationProperties.SetName(button, headline);
+        button.Click += (_, _) => { _ = Launcher.Start(link); };
+        if (!images || item.Image.Length == 0)
+        {
+            return button;
+        }
+
+        var row = new Grid { ColumnSpacing = 8 };
+        row.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+        row.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+        var thumb = new Image
+        {
+            Width = 48,
+            Height = 48,
+            Stretch = Stretch.UniformToFill,
+            VerticalAlignment = VerticalAlignment.Top,
+        };
+        thumb.ImageFailed += (_, _) => { thumb.Visibility = Visibility.Collapsed; };
+        try
+        {
+            thumb.Source = new BitmapImage(new Uri(item.Image)) { DecodePixelWidth = 96 };
+        }
+        catch (Exception)
+        {
+            thumb.Visibility = Visibility.Collapsed;
+        }
+
+        row.Children.Add(thumb);
+        Grid.SetColumn(button, 1);
+        row.Children.Add(button);
+        return row;
     }
 
     private static string FeedHost(string url)
@@ -552,12 +829,15 @@ internal sealed class RssNewsWidget : WidgetView
         AutomationProperties.SetName(add, Strings.WgRssAdd);
         void Add()
         {
-            string url = box.Text.Trim();
-            if (!Uri.TryCreate(url, UriKind.Absolute, out Uri? uri)
-                || (uri.Scheme != Uri.UriSchemeHttp && uri.Scheme != Uri.UriSchemeHttps))
+            if (!TryNormalizeFeedUrl(box.Text, out string url))
             {
+                box.BorderBrush = new SolidColorBrush(Microsoft.UI.Colors.Red);
+                ToolTipService.SetToolTip(box, Strings.WgRssInvalid);
                 return;
             }
+
+            box.BorderBrush = null;
+            ToolTipService.SetToolTip(box, null);
 
             List<string> urls = FeedUrls();
             if (urls.Contains(url, StringComparer.OrdinalIgnoreCase))
@@ -577,6 +857,11 @@ internal sealed class RssNewsWidget : WidgetView
             _ = RefreshAsync();
         }
 
+        box.TextChanged += (_, _) =>
+        {
+            box.BorderBrush = null;
+            ToolTipService.SetToolTip(box, null);
+        };
         add.Click += (_, _) => Add();
         box.KeyDown += (_, e) =>
         {
@@ -592,6 +877,50 @@ internal sealed class RssNewsWidget : WidgetView
         Grid.SetColumn(add, 1);
         row.Children.Add(add);
         return row;
+    }
+
+    /// <summary>
+    /// A feed address as typed, cleaned up: scheme typos fixed (ttps, htps, htp,
+    /// a missing slash), a missing scheme assumed https. False when it still does
+    /// not parse as an http(s) address with a real host.
+    /// </summary>
+    private static bool TryNormalizeFeedUrl(string text, out string url)
+    {
+        url = text.Trim();
+        string lower = url.ToLowerInvariant();
+        foreach ((string typo, string fix) in new[]
+        {
+            ("ttps://", "https://"),
+            ("htps://", "https://"),
+            ("htp://", "http://"),
+            ("https:/", "https://"),
+            ("http:/", "http://"),
+            ("https//", "https://"),
+            ("http//", "http://"),
+        })
+        {
+            if (lower.StartsWith(typo, StringComparison.Ordinal))
+            {
+                url = fix + url[typo.Length..];
+                lower = url.ToLowerInvariant();
+                break;
+            }
+        }
+
+        if (!lower.StartsWith("http://", StringComparison.Ordinal)
+            && !lower.StartsWith("https://", StringComparison.Ordinal))
+        {
+            if (lower.Contains("://", StringComparison.Ordinal))
+            {
+                return false;
+            }
+
+            url = "https://" + url;
+        }
+
+        return Uri.TryCreate(url, UriKind.Absolute, out Uri? uri)
+            && (uri.Scheme == Uri.UriSchemeHttp || uri.Scheme == Uri.UriSchemeHttps)
+            && uri.Host.Contains('.', StringComparison.Ordinal);
     }
 
     private sealed record FeedResult(string Url, string Title, List<(string Title, string Link, DateTimeOffset? When, string Image)> Items, bool Failed);

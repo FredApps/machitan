@@ -42,7 +42,7 @@ internal enum FlyoutPlacement
 /// </summary>
 public abstract partial class FlyoutWindow : Window
 {
-    private protected const double PadDip = 4;
+    private protected const double PadDip = 8;
     private protected const double GapToBarDip = 8;
     private protected const double BoxRadius = Radii.Large;
     private protected const double SmallRadius = Radii.Small;
@@ -474,6 +474,11 @@ public abstract partial class FlyoutWindow : Window
 
     private void NoteOpenChanged(bool open)
     {
+        if (open)
+        {
+            ScrollbarAutoHide.AttachAll(Root);
+        }
+
         WatchPresses(open);
         try
         {

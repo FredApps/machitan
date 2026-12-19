@@ -17,7 +17,7 @@ namespace Machitan.Visuals;
 /// </summary>
 internal sealed class WindowCutter
 {
-    private const int SlackPx = 2;
+    private const int SlackPx = 8;
 
     private readonly nint _hwnd;
     private readonly FrameworkElement _root;

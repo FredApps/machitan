@@ -136,8 +136,11 @@ internal sealed class SettingsStore
             _document["WheelScrollStep"] = s.WheelScrollStep;
             _document["UpdateVariant"] = s.UpdateVariant.ToString();
             _document["IconSize"] = s.IconSize;
-            _document["Opacity"] = s.Opacity;
+            _document["AcrylicOpacity"] = s.AcrylicOpacity;
+            _document["PlainOpacity"] = s.PlainOpacity;
+            _document.Remove("Opacity");
             _document["EnableAcrylic"] = s.EnableAcrylic;
+            _document["AcrylicRestorePending"] = s.AcrylicRestorePending;
             _document["TurnOffAnimations"] = s.TurnOffAnimations;
             _document["SearchMode"] = s.SearchMode.ToString();
 
@@ -444,22 +447,36 @@ internal sealed class SettingsStore
             NoteUnreadable(document, "IconSize");
         }
 
-        if (TryDouble(document["Opacity"], out double opacity))
-        {
-            s.Opacity = opacity;
-        }
-        else
-        {
-            NoteUnreadable(document, "Opacity");
-        }
-
         if (TryBool(document["EnableAcrylic"], out bool acrylic))
         {
             s.EnableAcrylic = acrylic;
         }
+
+        if (TryBool(document["AcrylicRestorePending"], out bool restorePending))
+        {
+            s.AcrylicRestorePending = restorePending;
+        }
         else
         {
             NoteUnreadable(document, "EnableAcrylic");
+        }
+
+        // One opacity before the split: it seeds both modes, then each mode's own
+        // value, when present, wins.
+        if (TryDouble(document["Opacity"], out double opacity))
+        {
+            s.AcrylicOpacity = opacity;
+            s.PlainOpacity = opacity;
+        }
+
+        if (TryDouble(document["AcrylicOpacity"], out double acrylicOpacity))
+        {
+            s.AcrylicOpacity = acrylicOpacity;
+        }
+
+        if (TryDouble(document["PlainOpacity"], out double plainOpacity))
+        {
+            s.PlainOpacity = plainOpacity;
         }
 
         if (TryBool(document["TurnOffAnimations"], out bool noAnimations))

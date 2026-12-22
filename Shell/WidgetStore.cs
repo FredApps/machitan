@@ -41,8 +41,11 @@ internal static class WidgetKinds
     /// <summary>A to-do list (v0.9.4).</summary>
     internal const string TodoList = "TodoList";
 
+    /// <summary>Send feedback to the developer (v0.9.5).</summary>
+    internal const string Feedback = "Feedback";
+
     /// <summary>The kinds this version can show, in the Add menu's order (Sam's list's order).</summary>
-    internal static readonly string[] Known = { ClockCalendar, Clock, Weather, NowPlaying, Note, FocusTimer, SystemUsage, PhotoGallery, Rss, TodoList };
+    internal static readonly string[] Known = { ClockCalendar, Clock, Weather, NowPlaying, Note, FocusTimer, SystemUsage, PhotoGallery, Rss, TodoList, Feedback };
 
     internal static bool IsKnown(string kind) => Array.IndexOf(Known, kind) >= 0;
 }

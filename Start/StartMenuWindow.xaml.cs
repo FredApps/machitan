@@ -145,6 +145,8 @@ public sealed partial class StartMenuWindow : Window
 
     private WindowSubclass? _subclass;
     private CancellationTokenSource? _fileSearch;
+    private bool _retired;
+    private bool _cleanedUp;
     private bool _open;
     private bool _dark = true;
     private string _fillLook = string.Empty;
@@ -309,12 +311,7 @@ public sealed partial class StartMenuWindow : Window
         _fileTimer.Tick += (_, _) => _ = RunFileSearchAsync();
 
         Activated += OnActivated;
-        Closed += (_, _) =>
-        {
-            _subclass?.Dispose();
-            _subclass = null;
-            _host.Updates.Changed -= ShowUpdateBadge;
-        };
+        Closed += (_, _) => CleanUp();
 
         _host.Catalog.Changed += OnCatalogChanged;
         _host.StartPins.Changed += OnPinsChanged;
@@ -580,6 +577,52 @@ public sealed partial class StartMenuWindow : Window
 
         Log.Info("Start menu closed.");
         RaiseOpenChanged(false);
+    }
+
+    /// <summary>Stops the menu's timers and subscriptions, then closes the window for replacement.</summary>
+    internal void Retire()
+    {
+        if (_retired)
+        {
+            return;
+        }
+
+        _retired = true;
+        try
+        {
+            HideMenu();
+        }
+        catch (Exception ex)
+        {
+            Log.Warn("Start menu: closing before replacement failed.", ex);
+        }
+
+        CleanUp();
+        Close();
+    }
+
+    private void CleanUp()
+    {
+        if (_cleanedUp)
+        {
+            return;
+        }
+
+        _cleanedUp = true;
+        _fileTimer.Stop();
+        _pressWatch?.Stop();
+        _renameTimer?.Stop();
+        _dragTimer?.Stop();
+        _fileSearch?.Cancel();
+        Activated -= OnActivated;
+        _host.Catalog.Changed -= OnCatalogChanged;
+        _host.StartPins.Changed -= OnPinsChanged;
+        _host.StartFolders.Changed -= OnFoldersChanged;
+        _host.AllAppsFolders.Changed -= OnAllAppsFoldersChanged;
+        _host.Settings.Changed -= OnSettingsChanged;
+        _host.Updates.Changed -= ShowUpdateBadge;
+        _subclass?.Dispose();
+        _subclass = null;
     }
 
     /// <summary>A distance towards the bar: down for a bottom bar, up for a top bar.</summary>

@@ -1761,6 +1761,10 @@ public sealed partial class SettingsWindow : Window
         AddSection(Strings.SetSetup);
         AddCard(ButtonRow(Strings.SetShowSetup, Strings.SetShowSetupNote, _host.ShowOobe));
 
+        AddSection(Strings.FbTitle);
+        AddCard(ButtonRow(Strings.SetFeedback, Strings.SetFeedbackNote,
+            () => _ = FeedbackDialog.ShowAsync(Sections.XamlRoot)));
+
         AddSection(Strings.SetUpdates);
         AddCard(
             UpdateRow(),

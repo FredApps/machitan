@@ -1012,6 +1012,30 @@
 
   </data>
 
+  <data name="FbAttachLog" xml:space="preserve">
+    <value>Attach diagnostics log</value>
+  </data>
+  <data name="FbCancel" xml:space="preserve">
+    <value>Cancel</value>
+  </data>
+  <data name="FbContact" xml:space="preserve">
+    <value>Email (optional, for a reply)</value>
+  </data>
+  <data name="FbFailed" xml:space="preserve">
+    <value>Could not send. Check your connection and try again.</value>
+  </data>
+  <data name="FbHint" xml:space="preserve">
+    <value>What happened, or what would you like?</value>
+  </data>
+  <data name="FbSend" xml:space="preserve">
+    <value>Send</value>
+  </data>
+  <data name="FbSent" xml:space="preserve">
+    <value>Sent. Thank you.</value>
+  </data>
+  <data name="FbTitle" xml:space="preserve">
+    <value>Send feedback</value>
+  </data>
   <data name="FileBytes" xml:space="preserve">
 
     <value>{0} bytes</value>
@@ -2447,6 +2471,12 @@
 
   </data>
 
+  <data name="SetFeedback" xml:space="preserve">
+    <value>Send feedback</value>
+  </data>
+  <data name="SetFeedbackNote" xml:space="preserve">
+    <value>Goes straight to the developer by email. No mail app opens.</value>
+  </data>
   <data name="SetFind" xml:space="preserve">
 
     <value>Find</value>
@@ -4170,6 +4200,9 @@
 
   </data>
 
+  <data name="WgFeedback" xml:space="preserve">
+    <value>Feedback</value>
+  </data>
   <data name="WgFocusBreak" xml:space="preserve">
     <value>Break</value>
   </data>

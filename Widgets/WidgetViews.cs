@@ -26,6 +26,7 @@ internal abstract class WidgetView
     private const int PicturesGlyph = 0xE8B9;
     private const int RssGlyph = 0xE8C4;
     private const int TodoGlyph = 0xE9D5;
+    private const int FeedbackGlyph = 0xE939;
     private const int UnknownGlyph = 0xE74C;
 
     private protected WidgetView(ShellHost host, WidgetItem item)
@@ -74,6 +75,7 @@ internal abstract class WidgetView
             WidgetKinds.PhotoGallery => new PhotoGalleryWidget(host, item),
             WidgetKinds.Rss => new RssNewsWidget(host, item),
             WidgetKinds.TodoList => new TodoListWidget(host, item),
+            WidgetKinds.Feedback => new FeedbackWidget(host, item),
             _ => null,
         };
     }
@@ -93,6 +95,7 @@ internal abstract class WidgetView
             WidgetKinds.PhotoGallery => Strings.WgPhotoGallery,
             WidgetKinds.Rss => Strings.WgRss,
             WidgetKinds.TodoList => Strings.WgTodo,
+            WidgetKinds.Feedback => Strings.WgFeedback,
             _ => kind,
         };
     }
@@ -111,6 +114,7 @@ internal abstract class WidgetView
             WidgetKinds.PhotoGallery => PicturesGlyph,
             WidgetKinds.Rss => RssGlyph,
             WidgetKinds.TodoList => TodoGlyph,
+            WidgetKinds.Feedback => FeedbackGlyph,
             _ => UnknownGlyph,
         };
     }

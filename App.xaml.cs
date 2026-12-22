@@ -2,6 +2,7 @@ using System;
 using System.Threading.Tasks;
 using Machitan.Core;
 using Machitan.Shell;
+using Machitan.Visuals;
 using Microsoft.UI.Xaml;
 
 namespace Machitan;
@@ -21,12 +22,26 @@ public partial class App : Application
         TaskScheduler.UnobservedTaskException += OnUnobservedTaskException;
     }
 
-    protected override void OnLaunched(LaunchActivatedEventArgs args)
+    protected override async void OnLaunched(LaunchActivatedEventArgs args)
     {
+        if (EntryPoint.AcrylicProbe)
+        {
+            try
+            {
+                AcrylicProbeWindow.Show(EntryPoint.ProbeWindowBackdrop);
+            }
+            catch (Exception ex)
+            {
+                Log.Error("Acrylic spike: could not open the test window.", ex);
+                Exit();
+            }
+            return;
+        }
+
         try
         {
             _shell = new ShellHost();
-            _shell.Start();
+            await _shell.StartAsync();
         }
         catch (Exception ex)
         {

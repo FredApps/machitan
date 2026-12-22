@@ -19,6 +19,7 @@ internal sealed partial class ShellHost
     private sealed class DisplayCopy
     {
         internal BarWindow? Bar;
+        internal bool BarCreatedWhileSaverOn;
         internal DynalandWindow? Island;
         internal InfoLineWindow? Info;
         internal DuoRingWindow? Ring;
@@ -38,7 +39,7 @@ internal sealed partial class ShellHost
             HidePreview();
         }
 
-        if (ReferenceEquals(bar, _popupBar))
+        if (ReferenceEquals(bar, _popupBar ?? _bar))
         {
             StartMenu?.HideMenu();
             HideSearchResults();
@@ -197,9 +198,20 @@ internal sealed partial class ShellHost
             if (copy.Bar?.IsClosing == true)
             {
                 copy.Bar = null;
+                copy.BarCreatedWhileSaverOn = false;
             }
 
+            bool hadBar = copy.Bar is not null;
             SyncCopy(ref copy.Bar, bars, () => new BarWindow(this, name), window => window.Start(), window => window.PrepareForExit());
+            if (copy.Bar is null)
+            {
+                copy.BarCreatedWhileSaverOn = false;
+            }
+            else if (!hadBar)
+            {
+                copy.BarCreatedWhileSaverOn = _startupEnergySaverOn == true && _energySaverOn == true;
+            }
+
             SyncCopy(ref copy.Island, islands, () => new DynalandWindow(this, name), window => window.Start(), window => window.Close());
             SyncCopy(ref copy.Info, info, () => new InfoLineWindow(this, name), window => window.Start(), CloseInfoCopy);
             SyncCopy(ref copy.Ring, rings, () => new DuoRingWindow(this, name), window => window.Start(), window => window.Close());

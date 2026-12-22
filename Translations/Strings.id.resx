@@ -1012,6 +1012,30 @@
 
   </data>
 
+  <data name="FbAttachLog" xml:space="preserve">
+    <value>Lampirkan log diagnostik</value>
+  </data>
+  <data name="FbCancel" xml:space="preserve">
+    <value>Batal</value>
+  </data>
+  <data name="FbContact" xml:space="preserve">
+    <value>Email (opsional, untuk balasan)</value>
+  </data>
+  <data name="FbFailed" xml:space="preserve">
+    <value>Tidak terkirim. Periksa koneksi lalu coba lagi.</value>
+  </data>
+  <data name="FbHint" xml:space="preserve">
+    <value>Apa yang terjadi, atau apa yang kamu inginkan?</value>
+  </data>
+  <data name="FbSend" xml:space="preserve">
+    <value>Kirim</value>
+  </data>
+  <data name="FbSent" xml:space="preserve">
+    <value>Terkirim. Terima kasih.</value>
+  </data>
+  <data name="FbTitle" xml:space="preserve">
+    <value>Kirim masukan</value>
+  </data>
   <data name="FileBytes" xml:space="preserve">
 
     <value>{0} byte</value>
@@ -2447,6 +2471,12 @@
 
   </data>
 
+  <data name="SetFeedback" xml:space="preserve">
+    <value>Kirim masukan</value>
+  </data>
+  <data name="SetFeedbackNote" xml:space="preserve">
+    <value>Langsung ke pengembang lewat email. Tidak membuka aplikasi email.</value>
+  </data>
   <data name="SetFind" xml:space="preserve">
 
     <value>Cari</value>
@@ -4170,6 +4200,9 @@
 
   </data>
 
+  <data name="WgFeedback" xml:space="preserve">
+    <value>Masukan</value>
+  </data>
   <data name="WgFocusBreak" xml:space="preserve">
     <value>Istirahat</value>
   </data>

@@ -2594,6 +2594,70 @@ namespace Machitan {
 
         /// </summary>
 
+        /// <summary>
+        ///   Looks up a localized string similar to Attach diagnostics log
+        /// </summary>
+        internal static string FbAttachLog {
+            get {
+                return ResourceManager.GetString("FbAttachLog", resourceCulture);
+            }
+        }
+        /// <summary>
+        ///   Looks up a localized string similar to Cancel
+        /// </summary>
+        internal static string FbCancel {
+            get {
+                return ResourceManager.GetString("FbCancel", resourceCulture);
+            }
+        }
+        /// <summary>
+        ///   Looks up a localized string similar to Email (optional, for a reply)
+        /// </summary>
+        internal static string FbContact {
+            get {
+                return ResourceManager.GetString("FbContact", resourceCulture);
+            }
+        }
+        /// <summary>
+        ///   Looks up a localized string similar to Could not send. Check your connection and try again.
+        /// </summary>
+        internal static string FbFailed {
+            get {
+                return ResourceManager.GetString("FbFailed", resourceCulture);
+            }
+        }
+        /// <summary>
+        ///   Looks up a localized string similar to What happened, or what would you like?
+        /// </summary>
+        internal static string FbHint {
+            get {
+                return ResourceManager.GetString("FbHint", resourceCulture);
+            }
+        }
+        /// <summary>
+        ///   Looks up a localized string similar to Send
+        /// </summary>
+        internal static string FbSend {
+            get {
+                return ResourceManager.GetString("FbSend", resourceCulture);
+            }
+        }
+        /// <summary>
+        ///   Looks up a localized string similar to Sent. Thank you.
+        /// </summary>
+        internal static string FbSent {
+            get {
+                return ResourceManager.GetString("FbSent", resourceCulture);
+            }
+        }
+        /// <summary>
+        ///   Looks up a localized string similar to Send feedback
+        /// </summary>
+        internal static string FbTitle {
+            get {
+                return ResourceManager.GetString("FbTitle", resourceCulture);
+            }
+        }
         internal static string FileBytes {
 
             get {
@@ -6698,6 +6762,22 @@ namespace Machitan {
 
         /// </summary>
 
+        /// <summary>
+        ///   Looks up a localized string similar to Send feedback
+        /// </summary>
+        internal static string SetFeedback {
+            get {
+                return ResourceManager.GetString("SetFeedback", resourceCulture);
+            }
+        }
+        /// <summary>
+        ///   Looks up a localized string similar to Goes straight to the developer by email. No mail app opens.
+        /// </summary>
+        internal static string SetFeedbackNote {
+            get {
+                return ResourceManager.GetString("SetFeedbackNote", resourceCulture);
+            }
+        }
         internal static string SetFind {
 
             get {
@@ -11722,6 +11802,14 @@ namespace Machitan {
         /// <summary>
         ///   Looks up a localized string similar to Break.
         /// </summary>
+        /// <summary>
+        ///   Looks up a localized string similar to Feedback
+        /// </summary>
+        internal static string WgFeedback {
+            get {
+                return ResourceManager.GetString("WgFeedback", resourceCulture);
+            }
+        }
         internal static string WgFocusBreak {
             get {
                 return ResourceManager.GetString("WgFocusBreak", resourceCulture);

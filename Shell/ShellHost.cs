@@ -52,6 +52,17 @@ internal sealed partial class ShellHost
     private bool _turningEnergySaverOff;
     private bool _acrylicUserOverride;
 
+    /// <summary>Energy saver from the first startup report; null when that report never arrived.</summary>
+    private bool? _startupEnergySaverOn;
+
+    /// <summary>True when the Start menu was created while the startup Energy saver was on.</summary>
+    private bool _startMenuCreatedWhileSaverOn;
+    private bool _startMenuRecoveryDone;
+
+    /// <summary>True when the bar was created while the startup Energy saver was on.</summary>
+    private bool _barCreatedWhileSaverOn;
+    private bool _barRecoveryDone;
+
     /// <summary>The language code the text is in now.</summary>
     private string _appliedLanguage = string.Empty;
 
@@ -179,6 +190,20 @@ internal sealed partial class ShellHost
                 timer.Stop();
                 if (_shuttingDown || _energySaverOn == true)
                 {
+                    if (_startupEnergySaverOn == true && _startMenuCreatedWhileSaverOn && !_startMenuRecoveryDone)
+                    {
+                        Log.Info(_shuttingDown
+                            ? "Acrylic recovery: Start window skipped: Machitan is shutting down."
+                            : "Acrylic recovery: Start window skipped: Energy saver turned back on.");
+                    }
+
+                    if (_startupEnergySaverOn == true && _barCreatedWhileSaverOn && !_barRecoveryDone)
+                    {
+                        Log.Info(_shuttingDown
+                            ? "Acrylic recovery: Bar window skipped: Machitan is shutting down."
+                            : "Acrylic recovery: Bar window skipped: Energy saver turned back on.");
+                    }
+
                     return;
                 }
 
@@ -197,6 +222,9 @@ internal sealed partial class ShellHost
                 // Controllers alive from before (made while transparency was off) are
                 // stuck in Fallback (black); have them recheck against the returning policy.
                 PersistentAcrylicBackdrop.NotifyPolicyReturned();
+
+                RecoverStartMenuAfterEnergySaver();
+                RecoverBarWindowsAfterEnergySaver();
 
                 // The bar's fills were made at startup, before transparency
                 // returned; remake them once things have settled.
@@ -274,6 +302,236 @@ internal sealed partial class ShellHost
                 }
             });
         }, TaskScheduler.Default);
+    }
+
+    /// <summary>
+    /// Replaces the Start menu window once when acrylic returns after a startup with
+    /// Energy saver on: a window made under Energy saver keeps drawing black fills
+    /// after transparency returns, so only a fresh window is usable.
+    /// </summary>
+    private void RecoverStartMenuAfterEnergySaver()
+    {
+        if (_startupEnergySaverOn is null)
+        {
+            Log.Info("Acrylic recovery: Start window skipped: startup Energy saver state is unknown.");
+            return;
+        }
+
+        if (_startupEnergySaverOn != true)
+        {
+            Log.Info("Acrylic recovery: Start window skipped: Machitan did not start with Energy saver on.");
+            return;
+        }
+
+        if (_shuttingDown)
+        {
+            Log.Info("Acrylic recovery: Start window skipped: Machitan is shutting down.");
+            return;
+        }
+
+        if (_energySaverOn != false)
+        {
+            Log.Info("Acrylic recovery: Start window skipped: Energy saver is not off.");
+            return;
+        }
+
+        if (!Settings.Current.EnableAcrylic)
+        {
+            Log.Info("Acrylic recovery: Start window skipped: acrylic is off.");
+            return;
+        }
+
+        if (_startMenuRecoveryDone)
+        {
+            Log.Info("Acrylic recovery: Start window skipped: already replaced this session.");
+            return;
+        }
+
+        if (StartMenu is not StartMenuWindow old)
+        {
+            Log.Info("Acrylic recovery: Start window skipped: Start menu is not available.");
+            return;
+        }
+
+        if (!_startMenuCreatedWhileSaverOn)
+        {
+            Log.Info("Acrylic recovery: Start window skipped: Start menu was created after Energy saver turned off.");
+            return;
+        }
+
+        nint oldHwnd = WinRT.Interop.WindowNative.GetWindowHandle(old);
+        StartMenuWindow replacement;
+        try
+        {
+            replacement = new StartMenuWindow(this);
+        }
+        catch (Exception ex)
+        {
+            Log.Warn($"Acrylic recovery: Start window replacement failed (role=Start, old HWND {oldHwnd}, new HWND 0); keeping the old window.", ex);
+            return;
+        }
+
+        nint newHwnd = WinRT.Interop.WindowNative.GetWindowHandle(replacement);
+        StartMenu = replacement;
+        _startMenuRecoveryDone = true;
+        Log.Info($"Acrylic recovery: Start window replaced, HWND {oldHwnd} -> {newHwnd}.");
+        try
+        {
+            old.Retire();
+        }
+        catch (Exception ex)
+        {
+            Log.Warn($"Acrylic recovery: old Start window (role=Start, HWND {oldHwnd}) did not close cleanly after replacement.", ex);
+        }
+    }
+
+    /// <summary>
+    /// Replaces the bar window(s) created while startup Energy saver was on once acrylic
+    /// returns: remaking fills inside the old window still leaves it drawing black, so a
+    /// fresh window is made. Fixed-display bar copies are replaced too.
+    /// </summary>
+    private void RecoverBarWindowsAfterEnergySaver()
+    {
+        if (_startupEnergySaverOn is null)
+        {
+            Log.Info("Acrylic recovery: Bar window skipped: startup Energy saver state is unknown.");
+            return;
+        }
+
+        if (_startupEnergySaverOn != true)
+        {
+            Log.Info("Acrylic recovery: Bar window skipped: Machitan did not start with Energy saver on.");
+            return;
+        }
+
+        if (_shuttingDown)
+        {
+            Log.Info("Acrylic recovery: Bar window skipped: Machitan is shutting down.");
+            return;
+        }
+
+        if (_energySaverOn != false)
+        {
+            Log.Info("Acrylic recovery: Bar window skipped: Energy saver is not off.");
+            return;
+        }
+
+        if (!Settings.Current.EnableAcrylic)
+        {
+            Log.Info("Acrylic recovery: Bar window skipped: acrylic is off.");
+            return;
+        }
+
+        if (_barRecoveryDone)
+        {
+            Log.Info("Acrylic recovery: Bar window skipped: already replaced this session.");
+            return;
+        }
+
+        if (_bar is not BarWindow old || old.IsClosing)
+        {
+            Log.Info("Acrylic recovery: Bar window skipped: bar window is not available.");
+            return;
+        }
+
+        if (!_barCreatedWhileSaverOn)
+        {
+            Log.Info("Acrylic recovery: Bar window skipped: Bar window was created after Energy saver turned off.");
+            return;
+        }
+
+        if (ReplaceBarWindow(old, null, null, bar =>
+            {
+                _bar = bar;
+                _barCreatedWhileSaverOn = false;
+            }) is null)
+        {
+            return;
+        }
+
+        _barRecoveryDone = true;
+
+        foreach (KeyValuePair<string, DisplayCopy> pair in _displayCopies)
+        {
+            DisplayCopy copy = pair.Value;
+            if (copy.Bar is not BarWindow oldCopy || oldCopy.IsClosing || !copy.BarCreatedWhileSaverOn)
+            {
+                continue;
+            }
+
+            if (ReplaceBarWindow(oldCopy, pair.Key, pair.Key, bar =>
+                {
+                    copy.Bar = bar;
+                    copy.BarCreatedWhileSaverOn = false;
+                }) is null && copy.Bar is null)
+            {
+                QueueDisplayCopies();
+            }
+        }
+    }
+
+    /// <summary>Builds a fresh bar window, retires the old one, and starts the replacement.</summary>
+    private BarWindow? ReplaceBarWindow(BarWindow old, string? fixedDisplay, string? display, Action<BarWindow?> publish)
+    {
+        nint oldHwnd = old.Handle;
+        BarWindow replacement;
+        try
+        {
+            replacement = fixedDisplay is null ? new BarWindow(this) : new BarWindow(this, fixedDisplay);
+        }
+        catch (Exception ex)
+        {
+            Log.Warn($"Acrylic recovery: Bar window replacement failed ({BarRole(display)}, old HWND {oldHwnd}, new HWND 0); keeping the old window.", ex);
+            return null;
+        }
+
+        nint newHwnd = replacement.Handle;
+        ForgetPopupBar(old);
+        try
+        {
+            old.Retire();
+        }
+        catch (Exception ex)
+        {
+            Log.Warn($"Acrylic recovery: old Bar window ({BarRole(display)}, HWND {oldHwnd}) did not close cleanly before replacement.", ex);
+        }
+
+        publish(replacement);
+        try
+        {
+            replacement.Start();
+        }
+        catch (Exception ex)
+        {
+            Log.Warn($"Acrylic recovery: Bar window replacement failed ({BarRole(display)}, old HWND {oldHwnd}, new HWND {newHwnd}); the new window could not be started.", ex);
+            publish(null);
+            try
+            {
+                replacement.PrepareForExit();
+            }
+            catch (Exception cleanupEx)
+            {
+                Log.Warn($"Acrylic recovery: failed Bar window ({BarRole(display)}, HWND {newHwnd}) did not close cleanly.", cleanupEx);
+            }
+
+            return null;
+        }
+
+        Log.Info($"Acrylic recovery: Bar window replaced{(display is null ? string.Empty : " (display=" + display + ")")}, HWND {oldHwnd} -> {newHwnd}.");
+        return replacement;
+    }
+
+    private static string BarRole(string? display) => display is null ? "role=Bar" : $"role=Bar, display={display}";
+
+    /// <summary>Win/Start toggle through the current Start menu, null when Machitan's Start is off.</summary>
+    private Action? StartToggleAction()
+    {
+        if (StartMenu is null)
+        {
+            return null;
+        }
+
+        return () => StartMenu?.ToggleFromKeyboard();
     }
 
     /// <summary>Starts the tray receiver when Dynaland or the bar's tray bubble needs it.</summary>
@@ -722,8 +980,7 @@ internal sealed partial class ShellHost
 
         try
         {
-            StartMenuWindow? menu = StartMenu;
-            AdminKeys.Start(_keyboard, menu is not null ? menu.ToggleFromKeyboard : null);
+            AdminKeys.Start(_keyboard, StartToggleAction());
         }
         catch (Exception ex)
         {
@@ -751,8 +1008,7 @@ internal sealed partial class ShellHost
             AdminKeys? keys;
             try
             {
-                StartMenuWindow? menu = StartMenu;
-                keys = AdminKeys.Start(_keyboard, menu is not null ? menu.ToggleFromKeyboard : null, launchHelper: false);
+                keys = AdminKeys.Start(_keyboard, StartToggleAction(), launchHelper: false);
             }
             catch (Exception ex)
             {
@@ -1141,12 +1397,16 @@ internal sealed partial class ShellHost
 
     internal RECT BarMonitorBounds => _bar?.MonitorBounds ?? default;
 
-    internal void Start()
+    internal async Task StartAsync()
     {
         DispatcherQueue queue = DispatcherQueue.GetForCurrentThread();
 
         _queue = queue;
         Settings.Load();
+
+        // Apply the first report before building any fills, not on the next turn after
+        // the bar and Start have already connected their first acrylic targets.
+        await StartEnergySaverWatchAsync(queue);
 
         // Before any window is made: its text comes in this language.
         Languages.Apply(Settings.Current.Language);
@@ -1181,7 +1441,6 @@ internal sealed partial class ShellHost
         // (Energy saver disables transparency, so acrylic would render black anyway) and
         // back on when it goes off; turning acrylic on asks Windows to turn Energy saver off.
         Settings.Changed += OnAcrylicSettingChanged;
-        EnergySaverSpike.StartWatching(on => queue.TryEnqueue(() => OnEnergySaverChanged(on)));
         Accent.Changed += () =>
         {
             // The strip cover's accent colour (the bar and Start follow the accent themselves).
@@ -1192,6 +1451,7 @@ internal sealed partial class ShellHost
         };
 
         _bar = new BarWindow(this);
+        _barCreatedWhileSaverOn = _startupEnergySaverOn == true && _energySaverOn == true;
         _bar.Start();
         QueueDisplayCopies();
         StartTrayWhenWanted();
@@ -1205,20 +1465,21 @@ internal sealed partial class ShellHost
         try
         {
             StartMenu = new StartMenuWindow(this);
+            _startMenuCreatedWhileSaverOn = _startupEnergySaverOn == true && _energySaverOn == true;
             Catalog.RefreshIfStale(StartMenu.ListIconPixels, StartMenu.IsDark);
         }
         catch (Exception ex)
         {
             StartMenu = null;
+            _startMenuCreatedWhileSaverOn = false;
             Log.Error("The Start menu could not be created; Start hands over to Windows' own.", ex);
         }
 
         try
         {
-            StartMenuWindow? menu = StartMenu;
             _keyboard = KeyboardService.Start(
                 queue,
-                menu is not null ? menu.ToggleFromKeyboard : null,
+                StartToggleAction(),
                 HotkeyActions.Build(this));
             ExplorerShell.ReplacedChanged += OnExplorerReplacedChanged;
         }

@@ -23,6 +23,7 @@ namespace Machitan;
 ///      "--energy-saver-spike [toggle]": run the opt-in native probe without starting the shell.
 ///      "--night-light-spike [toggle]": run the opt-in Night light probe without starting the shell.
 ///      "--nearby-sharing-spike [toggle]": run the opt-in Nearby sharing probe without starting the shell.
+///      "--acrylic-spike [window]": run just the WinUI acrylic probe, with no shell or guardian.
 ///   2. "--exit": ask the running shell to close, then leave.
 ///   3. Otherwise run the shell: single-instance check, start the guardian, run (the shell hides
 ///      Explorer's taskbar once its own bar is up), and restore the taskbar in a finally block
@@ -30,6 +31,9 @@ namespace Machitan;
 /// </summary>
 internal static class EntryPoint
 {
+    internal static bool AcrylicProbe { get; private set; }
+    internal static bool ProbeWindowBackdrop { get; private set; }
+
     [STAThread]
     private static int Main(string[] args)
     {
@@ -67,6 +71,20 @@ internal static class EntryPoint
             if (args.Length > 0 && string.Equals(args[0], NearbySharingSpike.Argument, StringComparison.OrdinalIgnoreCase))
             {
                 NearbySharingSpike.Run(args);
+                return 0;
+            }
+
+            if (args.Length > 0 && string.Equals(args[0], "--acrylic-spike", StringComparison.OrdinalIgnoreCase))
+            {
+                ProbeWindowBackdrop = args.Length == 2 && string.Equals(args[1], "window", StringComparison.OrdinalIgnoreCase);
+                if (args.Length != 1 && !ProbeWindowBackdrop)
+                {
+                    Log.Warn("Acrylic spike: expected --acrylic-spike or --acrylic-spike window.");
+                    return 1;
+                }
+
+                AcrylicProbe = true;
+                RunXaml();
                 return 0;
             }
 

@@ -52,20 +52,20 @@ internal static unsafe partial class EnergySaverSpike
     /// <summary>
     /// Watches Energy saver for as long as Machitan runs: the callback gets the state now
     /// and on every change (on a Windows thread; marshal before touching UI). Registration
-    /// also reports the current state at once. Only the first call registers.
+    /// also reports the current state. Returns true if this call registered the watcher.
     /// </summary>
-    internal static void StartWatching(Action<bool> onChanged)
+    internal static bool StartWatching(Action<bool> onChanged)
     {
         lock (Gate)
         {
             if (_watcher is not null)
             {
-                return;
+                return false;
             }
 
             if (!OperatingSystem.IsWindowsVersionAtLeast(10, 0, 26100))
             {
-                return;
+                return false;
             }
 
             _watcher = onChanged;
@@ -80,7 +80,10 @@ internal static unsafe partial class EnergySaverSpike
             {
                 _watcher = null;
                 Log.Warn($"Energy saver: watching failed (Win32 {error}); acrylic will not follow it.");
+                return false;
             }
+
+            return true;
         }
     }
 

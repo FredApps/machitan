@@ -153,6 +153,7 @@ internal static class SettingsCatalog
         new(SettingsPages.Privacy, () => Strings.SetOpenFolder, new[] { "data folder" }),
         // About
         new(SettingsPages.About, () => Strings.SetShowSetup, new[] { "welcome", "first run" }),
+        new(SettingsPages.About, () => Strings.SetFeedback, new[] { "feedback", "suggestion", "bug", "report" }),
         new(SettingsPages.About, () => Strings.SetUpdates, new[] { "update", "version" }),
         new(SettingsPages.About, () => Strings.SetCheckForUpdates, new[] { "update" }),
         new(SettingsPages.About, () => Strings.SetOfferPreReleases, new[] { "update", "beta" }),

@@ -217,6 +217,13 @@ public sealed partial class BarWindow : Window
 
         CancelDrag();
         StopDesktopPeek();
+        StopIndicators();
+        foreach (FrameworkElement oldFill in _fills)
+        {
+            SurfaceFill.Release(oldFill);
+        }
+
+        _fills.Clear();
 
         // A peek from the previews too: no window may stay see-through after Machitan.
         if (_fixedDisplay is null)
@@ -258,6 +265,36 @@ public sealed partial class BarWindow : Window
         if (closeWindow)
         {
             Close();
+        }
+    }
+
+    /// <summary>Stops the bar's timers and subscriptions, then closes the window and its drag layer for replacement.</summary>
+    internal void Retire()
+    {
+        if (_closing)
+        {
+            return;
+        }
+
+        try
+        {
+            PrepareForExit();
+        }
+        finally
+        {
+            BarDragLayer? layer = _dragLayer;
+            _dragLayer = null;
+            if (layer is not null)
+            {
+                try
+                {
+                    layer.Close();
+                }
+                catch (Exception ex)
+                {
+                    Log.Warn("Bar window: the drag layer did not close cleanly after replacement.", ex);
+                }
+            }
         }
     }
 

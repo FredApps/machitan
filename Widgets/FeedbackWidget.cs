@@ -35,6 +35,7 @@ internal sealed class FeedbackWidget : WidgetView
             AcceptsReturn = true,
             TextWrapping = TextWrapping.Wrap,
             MinHeight = 80,
+            MaxLength = 10_000,
         };
         _contact = new TextBox { PlaceholderText = Strings.FbContact };
         _attachLog = new CheckBox { Content = Strings.FbAttachLog };
@@ -63,10 +64,15 @@ internal sealed class FeedbackWidget : WidgetView
 
         _send.IsEnabled = false;
         _status.Text = string.Empty;
-        bool sent = await FeedbackDialog.SendAsync(_message.Text, _contact.Text, _attachLog.IsChecked == true);
+        FeedbackDialog.FeedbackResult result = await FeedbackDialog.SendAsync(_message.Text, _contact.Text, _attachLog.IsChecked == true);
         _send.IsEnabled = true;
-        _status.Text = sent ? Strings.FbSent : Strings.FbFailed;
-        if (sent)
+        _status.Text = result switch
+        {
+            FeedbackDialog.FeedbackResult.Sent => Strings.FbSent,
+            FeedbackDialog.FeedbackResult.TooMany => Strings.FbTooMany,
+            _ => Strings.FbFailed,
+        };
+        if (result == FeedbackDialog.FeedbackResult.Sent)
         {
             _message.Text = string.Empty;
         }

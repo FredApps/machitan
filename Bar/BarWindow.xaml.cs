@@ -209,15 +209,29 @@ public sealed partial class BarWindow : Window
         }
 
         _closing = true;
+
+        // Each risky step runs even if an earlier one fails: _closing blocks a second try.
+        static void Run(Action step)
+        {
+            try
+            {
+                step();
+            }
+            catch (Exception ex)
+            {
+                Log.Warn("Bar window: a cleanup step failed; the rest still runs.", ex);
+            }
+        }
+
         _healTimer.Stop();
         _fastTimer.Stop();
         _dragTimer?.Stop();
-        ResetWidthAnimation();
-        _appBar?.Release();
+        Run(() => ResetWidthAnimation());
+        Run(() => _appBar?.Release());
 
-        CancelDrag();
-        StopDesktopPeek();
-        StopIndicators();
+        Run(() => CancelDrag());
+        Run(() => StopDesktopPeek());
+        Run(() => StopIndicators());
         foreach (FrameworkElement oldFill in _fills)
         {
             SurfaceFill.Release(oldFill);
@@ -228,7 +242,7 @@ public sealed partial class BarWindow : Window
         // A peek from the previews too: no window may stay see-through after Machitan.
         if (_fixedDisplay is null)
         {
-            LivePeek.End();
+            Run(() => LivePeek.End());
         }
 
         _host.Tasks.Changed -= OnTasksChanged;
@@ -242,7 +256,7 @@ public sealed partial class BarWindow : Window
         _host.Desktop.Changed -= OnDesktopChanged;
         Machitan.Start.StartMenuWindow.OpenChanged -= OnStartMenuOpenChanged;
         Machitan.Flyouts.TrayBoxWindow.OpenChanged -= OnTrayBoxOpenChanged;
-        EndTyping(restoreFocus: false);
+        Run(() => EndTyping(restoreFocus: false));
         if (_resultsMenuWatched)
         {
             _host.SearchResults.MenuClosed -= OnResultsMenuClosed;
@@ -250,16 +264,16 @@ public sealed partial class BarWindow : Window
 
         if (_fixedDisplay is null)
         {
-            _host.Tasks.DetachShellHook();
+            Run(() => _host.Tasks.DetachShellHook());
         }
         else
         {
-            _host.ForgetPopupBar(this);
-            _dragLayer?.Close();
+            Run(() => _host.ForgetPopupBar(this));
+            Run(() => _dragLayer?.Close());
             _dragLayer = null;
         }
 
-        _subclass?.Dispose();
+        Run(() => _subclass?.Dispose());
         _subclass = null;
 
         if (closeWindow)

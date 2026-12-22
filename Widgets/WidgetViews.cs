@@ -199,7 +199,9 @@ internal abstract class WidgetView
         string now = Option(key, fallback);
         for (int i = 0; i < choices.Length; i++)
         {
-            buttons.Items.Add(new RadioButton { Content = choices[i].Label, MinWidth = 0 });
+            var radio = new RadioButton { Content = choices[i].Label, MinWidth = 0 };
+            AutomationProperties.SetAutomationId(radio, "WidgetOption_" + key + "_" + choices[i].Value + "_" + Item.Id);
+            buttons.Items.Add(radio);
             if (choices[i].Value == now)
             {
                 buttons.SelectedIndex = i;
@@ -207,6 +209,7 @@ internal abstract class WidgetView
         }
 
         AutomationProperties.SetName(buttons, header);
+        AutomationProperties.SetAutomationId(buttons, "WidgetOption_" + key + "_" + Item.Id);
         buttons.SelectionChanged += (_, _) =>
         {
             int picked = buttons.SelectedIndex;
@@ -223,6 +226,7 @@ internal abstract class WidgetView
     {
         var toggle = new ToggleSwitch { Header = header, IsOn = OptionOn(key, fallback) };
         AutomationProperties.SetName(toggle, header);
+        AutomationProperties.SetAutomationId(toggle, "WidgetOption_" + key + "_" + Item.Id);
         toggle.Toggled += (_, _) => Keep(key, toggle.IsOn ? "1" : "0");
         return toggle;
     }
@@ -319,6 +323,7 @@ internal sealed class NoteWidget : WidgetView
         };
         ScrollViewer.SetVerticalScrollBarVisibility(box, ScrollBarVisibility.Auto);
         AutomationProperties.SetName(box, Strings.WgNote);
+        AutomationProperties.SetAutomationId(box, "WidgetNote_" + Item.Id);
 
         // Its own cut, copy and paste menus, kept inside the sidebar's window (see SidebarWindow).
         box.ContextFlyout = new TextCommandBarFlyout { ShouldConstrainToRootBounds = true };

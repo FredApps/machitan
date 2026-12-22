@@ -21,7 +21,7 @@ internal static class FeedbackDialog
     private const string Endpoint = "https://feedback.mujairkitten.workers.dev/";
     private static readonly HttpClient Http = new() { Timeout = TimeSpan.FromSeconds(15) };
 
-    internal static async Task ShowAsync(XamlRoot root)
+    internal static async Task ShowAsync(XamlRoot root, ElementTheme theme = ElementTheme.Default)
     {
         var message = new TextBox
         {
@@ -29,6 +29,7 @@ internal static class FeedbackDialog
             AcceptsReturn = true,
             TextWrapping = TextWrapping.Wrap,
             MinHeight = 120,
+            MaxLength = 10_000,
         };
         var contact = new TextBox { PlaceholderText = Strings.FbContact };
         var attachLog = new CheckBox { Content = Strings.FbAttachLog };
@@ -47,6 +48,7 @@ internal static class FeedbackDialog
             CloseButtonText = Strings.FbCancel,
             DefaultButton = ContentDialogButton.Primary,
             XamlRoot = root,
+            RequestedTheme = theme,
         };
         dialog.PrimaryButtonClick += async (_, args) =>
         {
@@ -59,12 +61,12 @@ internal static class FeedbackDialog
             // Keep the dialog open while sending; close only on success.
             var deferral = args.GetDeferral();
             dialog.IsPrimaryButtonEnabled = false;
-            bool sent = await SendAsync(message.Text, contact.Text, attachLog.IsChecked == true);
+            FeedbackResult result = await SendAsync(message.Text, contact.Text, attachLog.IsChecked == true);
             dialog.IsPrimaryButtonEnabled = true;
-            if (!sent)
+            if (result != FeedbackResult.Sent)
             {
                 args.Cancel = true;
-                status.Text = Strings.FbFailed;
+                status.Text = result == FeedbackResult.TooMany ? Strings.FbTooMany : Strings.FbFailed;
             }
 
             deferral.Complete();
@@ -102,8 +104,16 @@ internal static class FeedbackDialog
         return "Windows " + Environment.OSVersion.Version;
     }
 
-    /// <summary>Sends one feedback message; true when the endpoint took it.</summary>
-    internal static async Task<bool> SendAsync(string message, string contact, bool attachLog)
+    /// <summary>How a send ended, so the user hears the real reason.</summary>
+    internal enum FeedbackResult
+    {
+        Sent,
+        TooMany,
+        Failed,
+    }
+
+    /// <summary>Sends one feedback message to the endpoint.</summary>
+    internal static async Task<FeedbackResult> SendAsync(string message, string contact, bool attachLog)
     {
         string log = string.Empty;
         if (attachLog)
@@ -138,12 +148,14 @@ internal static class FeedbackDialog
             Log.Info(response.IsSuccessStatusCode
                 ? "Feedback sent."
                 : $"Feedback endpoint answered {(int)response.StatusCode}.");
-            return response.IsSuccessStatusCode;
+            return response.IsSuccessStatusCode
+                ? FeedbackResult.Sent
+                : (int)response.StatusCode == 429 ? FeedbackResult.TooMany : FeedbackResult.Failed;
         }
         catch (Exception ex)
         {
             Log.Warn("Feedback could not be sent.", ex);
-            return false;
+            return FeedbackResult.Failed;
         }
     }
 }

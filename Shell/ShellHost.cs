@@ -207,6 +207,12 @@ internal sealed partial class ShellHost
                     return;
                 }
 
+                // Turned off by the user while this waited: leave it off.
+                if (!Settings.Current.EnableAcrylic && !Settings.Current.AcrylicRestorePending)
+                {
+                    return;
+                }
+
                 if (!restore && Settings.Current.EnableAcrylic)
                 {
                     Settings.Update(s => s.EnableAcrylic = false, "Energy saver");
@@ -242,9 +248,14 @@ internal sealed partial class ShellHost
                             // then remake the fills (fresh controllers of their own).
                             PersistentAcrylicBackdrop.NotifyPolicyReturned();
                             _bar?.RebuildFills();
+                            foreach (DisplayCopy copy in _displayCopies.Values)
+                            {
+                                copy.Bar?.RebuildFills();
+                            }
                         }
                     };
                     rebuild.Start();
+                }
 
                 // Windows' transparency return can lag the saver-off broadcast by
                 // seconds (measured branch: controllers report Active at once while
@@ -264,7 +275,6 @@ internal sealed partial class ShellHost
                         }
                     };
                     late.Start();
-                }
                 }
             };
             timer.Start();
@@ -446,6 +456,14 @@ internal sealed partial class ShellHost
                 _barCreatedWhileSaverOn = false;
             }) is null)
         {
+            // The old bar is already gone when the new one fails to start. With no bar, shut
+            // down so Explorer's taskbar comes back (as for a bar closed from outside).
+            if (_bar is null)
+            {
+                Log.Error("Acrylic recovery: no bar is left; shutting Machitan down.");
+                Shutdown();
+            }
+
             return;
         }
 

@@ -320,13 +320,24 @@ public sealed partial class StartMenuWindow : Window
         _host.Settings.Changed += OnSettingsChanged;
         _host.Updates.Changed += ShowUpdateBadge;
 
-        ApplyLook();
-        BuildFolders();
-        BuildUpdateBadge();
-        LoadUser();
-        // Folders whose category is gone (a hand-edited file) move to the first one.
-        _host.StartFolders.Rehome(GroupIds());
-        RebuildApps();
+        try
+        {
+            ApplyLook();
+            BuildFolders();
+            BuildUpdateBadge();
+            LoadUser();
+            // Folders whose category is gone (a hand-edited file) move to the first one.
+            _host.StartFolders.Rehome(GroupIds());
+            RebuildApps();
+        }
+        catch
+        {
+            // The host drops a menu that failed to build: unhook it so it does not stay subscribed.
+            ReleaseFills();
+            CleanUp();
+            Close();
+            throw;
+        }
     }
 
     /// <summary>One category of the pinned apps: its name row, its tiles, and the note shown while it is empty.</summary>
@@ -597,8 +608,24 @@ public sealed partial class StartMenuWindow : Window
             Log.Warn("Start menu: closing before replacement failed.", ex);
         }
 
+        ReleaseFills();
         CleanUp();
         Close();
+    }
+
+    /// <summary>
+    /// As the bar does: detaches the acrylic while the window is still open, so this window's
+    /// backdrops stop listening for the "transparency is back" signal.
+    /// </summary>
+    private void ReleaseFills()
+    {
+        foreach (Grid box in new[] { SearchBox, PinnedBox, AppsBox, UserStrip, AvatarBox })
+        {
+            if (box.Children.Count > 0 && box.Children[0] is FrameworkElement { Tag: "fill" } fill)
+            {
+                SurfaceFill.Release(fill);
+            }
+        }
     }
 
     private void CleanUp()

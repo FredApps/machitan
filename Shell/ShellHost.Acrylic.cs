@@ -10,12 +10,18 @@ internal sealed partial class ShellHost
     private async Task StartEnergySaverWatchAsync(DispatcherQueue queue)
     {
         var first = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
+        bool gaveUp = false;
         try
         {
             bool registered = EnergySaverSpike.StartWatching(on => queue.TryEnqueue(() =>
             {
                 try
                 {
+                    if (gaveUp && _startupEnergySaverOn is null)
+                    {
+                        NoteLateStartupReport(on);
+                    }
+
                     OnEnergySaverChanged(on);
                 }
                 catch (Exception ex)
@@ -44,11 +50,26 @@ internal sealed partial class ShellHost
         }
         catch (TimeoutException)
         {
+            gaveUp = true;
             Log.Warn("Acrylic startup: no initial Energy saver report; continuing with saved settings and live watch.");
         }
         catch (Exception ex)
         {
             Log.Warn("Acrylic startup: Energy saver watch unavailable; continuing with saved settings.", ex);
         }
+    }
+
+    /// <summary>The first report came after startup stopped waiting: it is still the startup value.</summary>
+    private void NoteLateStartupReport(bool on)
+    {
+        _startupEnergySaverOn = on;
+        _barCreatedWhileSaverOn = on && _bar is not null;
+        _startMenuCreatedWhileSaverOn = on && StartMenu is not null;
+        foreach (DisplayCopy copy in _displayCopies.Values)
+        {
+            copy.BarCreatedWhileSaverOn = on && copy.Bar is not null;
+        }
+
+        Log.Info($"Acrylic startup: late Energy saver report, saver={on}.");
     }
 }

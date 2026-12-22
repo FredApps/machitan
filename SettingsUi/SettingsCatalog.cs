@@ -158,9 +158,6 @@ internal static class SettingsCatalog
         new(SettingsPages.About, () => Strings.SetCheckForUpdates, new[] { "update" }),
         new(SettingsPages.About, () => Strings.SetOfferPreReleases, new[] { "update", "beta" }),
         new(SettingsPages.About, () => Strings.SetUpdateVariant, new[] { "update" }),
-        new(SettingsPages.About, () => Strings.SetSystemStats, Array.Empty<string>()),
-        new(SettingsPages.About, () => Strings.SetFocusedAppName, Array.Empty<string>()),
-        new(SettingsPages.About, () => Strings.SetRecentItems, Array.Empty<string>()),
     };
 
     /// <summary>The Windows Settings pages search offers, opened with their ms-settings addresses.</summary>

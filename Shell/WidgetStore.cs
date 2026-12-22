@@ -133,6 +133,9 @@ internal sealed class WidgetStore
     };
 
     private readonly List<WidgetItem> _items = new();
+
+    /// <summary>Entries not shown (past <see cref="MaxItems"/>, or a repeated id), written back as read.</summary>
+    private readonly List<JsonObject> _setAside = new();
     private readonly string _file;
     private bool _readFailed;
 
@@ -157,6 +160,7 @@ internal sealed class WidgetStore
     internal void Load()
     {
         _items.Clear();
+        _setAside.Clear();
         _readFailed = false;
         try
         {
@@ -185,6 +189,7 @@ internal sealed class WidgetStore
 
                 if (!ids.Add(id) || _items.Count >= MaxItems)
                 {
+                    _setAside.Add((JsonObject)item.DeepClone());
                     continue;
                 }
 
@@ -522,6 +527,11 @@ internal sealed class WidgetStore
 
                 entry["Data"] = data;
                 entries.Add(entry);
+            }
+
+            foreach (JsonObject extra in _setAside)
+            {
+                entries.Add(extra.DeepClone());
             }
 
             var document = new JsonObject { ["Widgets"] = entries };

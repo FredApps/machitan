@@ -1759,11 +1759,11 @@ public sealed partial class SettingsWindow : Window
             Fmt.F(Strings.SetAboutText, Environment.OSVersion.Version.Build.ToString(CultureInfo.InvariantCulture))));
 
         AddSection(Strings.SetSetup);
-        AddCard(ButtonRow(Strings.SetShowSetup, Strings.SetShowSetupNote, _host.ShowOobe));
+        AddCard(ButtonRow(Strings.SetShowSetup, Strings.SetShowSetupNote, _host.ShowOobe, "AboutShowSetup"));
 
         AddSection(Strings.FbTitle);
         AddCard(ButtonRow(Strings.SetFeedback, Strings.SetFeedbackNote,
-            () => _ = FeedbackDialog.ShowAsync(Sections.XamlRoot)));
+            () => _ = FeedbackDialog.ShowAsync(Sections.XamlRoot, Sections.ActualTheme), "AboutFeedback"));
 
         AddSection(Strings.SetUpdates);
         AddCard(
@@ -2762,10 +2762,15 @@ public sealed partial class SettingsWindow : Window
         return Row(label, description, new Border());
     }
 
-    private static Grid ButtonRow(string label, string description, Action onClick)
+    private static Grid ButtonRow(string label, string description, Action onClick, string? automationId = null)
     {
         var button = new Button { Content = label, CornerRadius = new CornerRadius(Radii.Small) };
         AutomationProperties.SetName(button, label);
+        if (automationId is not null)
+        {
+            AutomationProperties.SetAutomationId(button, automationId);
+        }
+
         button.Click += (_, _) => onClick();
         return Row(label, description, button);
     }

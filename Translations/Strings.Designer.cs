@@ -2658,6 +2658,14 @@ namespace Machitan {
                 return ResourceManager.GetString("FbTitle", resourceCulture);
             }
         }
+        /// <summary>
+        ///   Looks up a localized string similar to Too many messages. Try again later.
+        /// </summary>
+        internal static string FbTooMany {
+            get {
+                return ResourceManager.GetString("FbTooMany", resourceCulture);
+            }
+        }
         internal static string FileBytes {
 
             get {

@@ -29,7 +29,7 @@ Download the latest release from the [releases page](https://github.com/mujairki
 
 Both install for all users in `C:\Program Files\Machitan`, ask for administrator rights once, add Machitan to the Start menu, close a running Machitan cleanly first, and can start it at the end.
 
-To uninstall, use Windows Settings, Apps. Uninstalling also removes Machitan's Run at startup entry, the `Machitan\AdminKeys` task, and any old `Machitan\DesktopShell` task from an earlier build. Your settings in `%AppData%\Machitan` stay.
+To uninstall, use Windows Settings, Apps. Uninstalling also removes the `Machitan\AdminKeys` task, any old `Machitan\DesktopShell` task from an earlier build, and Machitan's Run at startup entry of the account that runs the uninstall (when it names this copy). Each account has its own Run at startup entry, which the uninstall cannot reach: an account that had it on keeps it, and its sign-in may report that the program cannot be found. To clear it, sign in as that account and turn it off in Task Manager's Startup apps, or delete the `Machitan` value under `HKCU\Software\Microsoft\Windows\CurrentVersion\Run`. Your settings in `%AppData%\Machitan` stay.
 
 ## What it does
 

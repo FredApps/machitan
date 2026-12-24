@@ -274,6 +274,13 @@ begin
     Log('Machitan did not exit in time.');
 end;
 
+// True for an entry of the install folder that RemoveOldFiles and NextButtonClick treat as
+// an old Machitan file: anything but "." and "..", and Setup's own uninstaller (unins*).
+function IsOldMachitanEntry(const Name: String): Boolean;
+begin
+  Result := (Name <> '.') and (Name <> '..') and (CompareText(Copy(Name, 1, 5), 'unins') <> 0);
+end;
+
 // The files of the Machitan already in the install folder go before the new ones come, so
 // nothing is left from another edition or an older version: the Full edition's .NET files
 // would make the Trimmed edition's Machitan.exe look for .NET in its own folder, and an
@@ -294,8 +301,7 @@ begin
   begin
     try
       repeat
-        if (FindRec.Name <> '.') and (FindRec.Name <> '..')
-          and (CompareText(Copy(FindRec.Name, 1, 5), 'unins') <> 0) then
+        if IsOldMachitanEntry(FindRec.Name) then
         begin
           Path := AppDir + '\' + FindRec.Name;
           if FindRec.Attributes and FILE_ATTRIBUTE_DIRECTORY <> 0 then
@@ -318,6 +324,43 @@ begin
   Result := '';
   if not CloseMachitan() then
     Result := StillRunning;
+end;
+
+// Outside the default folder, RemoveOldFiles can remove the user's own files and folders from a
+// folder that holds Machitan. Setup lists what it will remove and waits for the user to agree;
+// Back returns to this page to pick another folder. The default folder is not asked about.
+function NextButtonClick(CurPageID: Integer): Boolean;
+var
+  AppDir: String;
+  Others: String;
+  FindRec: TFindRec;
+begin
+  Result := True;
+  if CurPageID <> wpSelectDir then
+    Exit;
+
+  AppDir := RemoveBackslash(WizardDirValue());
+  if CompareText(AppDir, ExpandConstant('{autopf}\{#AppName}')) = 0 then
+    Exit;
+  if not (FileExists(AppDir + '\Machitan.exe') and FileExists(AppDir + '\Machitan.dll')) then
+    Exit;
+
+  Others := '';
+  if FindFirst(AppDir + '\*', FindRec) then
+  begin
+    try
+      repeat
+        if IsOldMachitanEntry(FindRec.Name) then
+          Others := Others + #13#10 + '  ' + FindRec.Name;
+      until not FindNext(FindRec);
+    finally
+      FindClose(FindRec);
+    end;
+  end;
+
+  Result := SuppressibleMsgBox('This folder already holds a Machitan. Before it installs Machitan, Setup removes these items from the folder, including any folders and files that are not Machitan''s:' +
+      Others + #13#10#13#10 + 'Continue and remove them?',
+      mbConfirmation, MB_YESNO, IDNO) = IDYES;
 end;
 
 procedure CurStepChanged(CurStep: TSetupStep);

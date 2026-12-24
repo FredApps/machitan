@@ -1,4 +1,4 @@
-﻿<?xml version="1.0" encoding="utf-8"?>
+<?xml version="1.0" encoding="utf-8"?>
 
 <root>
 
@@ -4251,6 +4251,10 @@
   </data>
   <data name="WgFocusWorkLength" xml:space="preserve">
     <value>Work length</value>
+  </data>
+  <data name="WgListFull" xml:space="preserve">
+    <value>Not added: this list is full ({0} characters at most).</value>
+    <comment>Keep {0}: Machitan fills it in.</comment>
   </data>
   <data name="WgMinutes" xml:space="preserve">
     <value>{0} min</value>

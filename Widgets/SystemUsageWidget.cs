@@ -230,10 +230,10 @@ internal sealed class SystemUsageWidget : WidgetView
     /// <summary>The counters, read off the UI thread (WMI can be slow); nulls when a counter cannot be read. The details are the numbers behind the percents (speed, used and total).</summary>
     private static (double? Cpu, double? Memory, double? Disk, string CpuDetail, string MemoryDetail, string DiskDetail) Read(string driveRoot)
     {
+        double? cpu = null;
+        string cpuDetail = string.Empty;
         try
         {
-            double? cpu = null;
-            string cpuDetail = string.Empty;
             using (var searcher = new ManagementObjectSearcher("SELECT LoadPercentage, CurrentClockSpeed, MaxClockSpeed FROM Win32_Processor"))
             using (ManagementObjectCollection results = searcher.Get())
             {
@@ -272,9 +272,18 @@ internal sealed class SystemUsageWidget : WidgetView
                     }
                 }
             }
+        }
+        catch (Exception)
+        {
+            // WMI could not read the processor: the CPU row says so; memory and disk are read below.
+            cpu = null;
+            cpuDetail = string.Empty;
+        }
 
-            double? memory = null;
-            string memoryDetail = string.Empty;
+        double? memory = null;
+        string memoryDetail = string.Empty;
+        try
+        {
             using (var searcher = new ManagementObjectSearcher("SELECT FreePhysicalMemory, TotalVisibleMemorySize FROM Win32_OperatingSystem"))
             using (ManagementObjectCollection results = searcher.Get())
             {
@@ -292,7 +301,15 @@ internal sealed class SystemUsageWidget : WidgetView
                     }
                 }
             }
+        }
+        catch (Exception)
+        {
+            memory = null;
+            memoryDetail = string.Empty;
+        }
 
+        try
+        {
             double? disk = null;
             string diskDetail = string.Empty;
             if (driveRoot.Length > 0)
@@ -316,7 +333,7 @@ internal sealed class SystemUsageWidget : WidgetView
         }
         catch (Exception)
         {
-            return (null, null, null, string.Empty, string.Empty, string.Empty);
+            return (cpu, memory, null, cpuDetail, memoryDetail, string.Empty);
         }
     }
 

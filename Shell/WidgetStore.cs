@@ -437,6 +437,29 @@ internal sealed class WidgetStore
         Save();
     }
 
+    /// <summary>
+    /// Keeps one value like <see cref="SetData"/>, but refuses a value longer than <see cref="MaxValueLength"/> instead of cutting it:
+    /// it returns false and changes nothing. Used where a cut would lose the end of a list (to-do tasks, picked pictures).
+    /// </summary>
+    internal bool TrySetData(string id, string key, string value)
+    {
+        int index = IndexOf(id);
+        if (index < 0 || value.Length > MaxValueLength)
+        {
+            return false;
+        }
+
+        WidgetItem item = _items[index];
+        if (item.Data.TryGetValue(key, out string? old) && old == value)
+        {
+            return true;
+        }
+
+        item.Data[key] = value;
+        Save();
+        return true;
+    }
+
     /// <summary>Shown in the sidebar: a kind this version has, placed in the sidebar.</summary>
     private static bool InSidebar(WidgetItem item)
     {

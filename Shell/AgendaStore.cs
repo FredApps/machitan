@@ -8,8 +8,8 @@ using Machitan.Core;
 
 namespace Machitan.Shell;
 
-/// <summary>One agenda event the user added in Machitan.</summary>
-internal sealed record AgendaEvent(string Id, string Title, DateTime Start, DateTime? End);
+/// <summary>One agenda event the user added in Machitan. AllDay is null in files written before that field existed: those that start at midnight with no end are all day.</summary>
+internal sealed record AgendaEvent(string Id, string Title, DateTime Start, DateTime? End, bool? AllDay = null);
 
 /// <summary>
 /// Machitan's own agenda: events the user adds in the calendar flyout or the
@@ -48,10 +48,10 @@ internal static class AgendaStore
             .ToList();
     }
 
-    internal static void Add(string title, DateTime start, DateTime? end)
+    internal static void Add(string title, DateTime start, DateTime? end, bool allDay)
     {
         _events ??= Load();
-        _events.Add(new AgendaEvent(Guid.NewGuid().ToString("N"), title, start, end));
+        _events.Add(new AgendaEvent(Guid.NewGuid().ToString("N"), title, start, end, allDay));
         Save();
         Changed?.Invoke();
     }
@@ -70,11 +70,12 @@ internal static class AgendaStore
     /// Reads "18:00 Team presentation", "18:00-19:00 Team presentation" or a bare
     /// title (all day on <paramref name="day"/>). Returns false for empty text.
     /// </summary>
-    internal static bool TryParse(string text, DateTime day, out string title, out DateTime start, out DateTime? end)
+    internal static bool TryParse(string text, DateTime day, out string title, out DateTime start, out DateTime? end, out bool allDay)
     {
         title = text.Trim();
         start = day.Date;
         end = null;
+        allDay = true;
         if (title.Length == 0)
         {
             return false;
@@ -88,6 +89,7 @@ internal static class AgendaStore
                 && from >= TimeSpan.Zero && from < TimeSpan.FromDays(1))
             {
                 start = day.Date + from;
+                allDay = false;
                 title = parts[1].Trim();
                 if (span.Length == 2
                     && TimeSpan.TryParseExact(span[1], @"h\:mm", CultureInfo.InvariantCulture, out TimeSpan to)

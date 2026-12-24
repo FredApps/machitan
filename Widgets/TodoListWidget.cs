@@ -20,6 +20,7 @@ internal sealed class TodoListWidget : WidgetView
     private StackPanel? _list;
     private TextBlock? _empty;
     private TextBox? _box;
+    private TextBlock? _full;
 
     internal TodoListWidget(ShellHost host, WidgetItem item)
         : base(host, item)
@@ -37,6 +38,13 @@ internal sealed class TodoListWidget : WidgetView
             TextWrapping = TextWrapping.Wrap,
             Opacity = 0.8,
             VerticalAlignment = VerticalAlignment.Center,
+        };
+        _full = new TextBlock
+        {
+            FontSize = 12,
+            TextWrapping = TextWrapping.Wrap,
+            Opacity = 0.8,
+            Visibility = Visibility.Collapsed,
         };
         _box = new TextBox
         {
@@ -65,6 +73,7 @@ internal sealed class TodoListWidget : WidgetView
         var panel = new StackPanel { Spacing = 8 };
         panel.Children.Add(addRow);
         panel.Children.Add(_empty);
+        panel.Children.Add(_full);
         panel.Children.Add(_list);
         Show();
         return panel;
@@ -97,7 +106,7 @@ internal sealed class TodoListWidget : WidgetView
     /// <summary>Adds the box's task, when it has one; the box keeps the keyboard for the next.</summary>
     private void Add()
     {
-        if (_box is null)
+        if (_box is null || _full is null)
         {
             return;
         }
@@ -110,7 +119,15 @@ internal sealed class TodoListWidget : WidgetView
 
         List<(string Text, bool Done)> tasks = Tasks();
         tasks.Add((text, false));
-        SaveTasks(tasks);
+        if (!SaveTasks(tasks))
+        {
+            // Not added (the list is at its length): the text stays in the box, and the widget says why.
+            _full.Text = Fmt.F(Strings.WgListFull, WidgetStore.MaxValueLength);
+            _full.Visibility = Visibility.Visible;
+            return;
+        }
+
+        _full.Visibility = Visibility.Collapsed;
         _box.Text = string.Empty;
         Show();
         _box.Focus(FocusState.Programmatic);
@@ -231,7 +248,7 @@ internal sealed class TodoListWidget : WidgetView
         return tasks;
     }
 
-    private void SaveTasks(List<(string Text, bool Done)> tasks)
+    private bool SaveTasks(List<(string Text, bool Done)> tasks)
     {
         var lines = new List<string>();
         foreach ((string Text, bool Done) task in tasks)
@@ -239,6 +256,6 @@ internal sealed class TodoListWidget : WidgetView
             lines.Add((task.Done ? "[x] " : "[ ] ") + task.Text);
         }
 
-        Host.WidgetItems.SetData(Item.Id, TasksKey, string.Join("\n", lines));
+        return Host.WidgetItems.TrySetData(Item.Id, TasksKey, string.Join("\n", lines));
     }
 }

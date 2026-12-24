@@ -130,8 +130,8 @@ internal sealed class PhotoGalleryWidget : WidgetView
         AutomationProperties.SetName(chooseImages, Strings.WgPhotoChooseImages);
         chooseImages.Click += async (_, _) =>
         {
-            await ChooseImagesAsync();
-            chosen.Text = ChosenText();
+            bool refused = await ChooseImagesAsync();
+            chosen.Text = refused ? Fmt.F(Strings.WgListFull, WidgetStore.MaxValueLength) : ChosenText();
         };
         var clearImages = new Button { Content = Strings.WgPhotoClearImages };
         AutomationProperties.SetName(clearImages, Strings.WgPhotoClearImages);
@@ -209,12 +209,12 @@ internal sealed class PhotoGalleryWidget : WidgetView
         _ = LoadAsync();
     }
 
-    /// <summary>The picture picker (several at once), owned by the window the widget is in.</summary>
-    private async Task ChooseImagesAsync()
+    /// <summary>The picture picker (several at once), owned by the window the widget is in. True when the picks were too many to keep (nothing changed).</summary>
+    private async Task<bool> ChooseImagesAsync()
     {
         if (OwnerHwnd == 0)
         {
-            return;
+            return false;
         }
 
         var picker = new FileOpenPicker
@@ -232,7 +232,7 @@ internal sealed class PhotoGalleryWidget : WidgetView
         if (picked.Count == 0)
         {
             // Cancelled.
-            return;
+            return false;
         }
 
         var paths = new List<string>();
@@ -244,8 +244,14 @@ internal sealed class PhotoGalleryWidget : WidgetView
             }
         }
 
-        Host.WidgetItems.SetData(Item.Id, ImagesKey, string.Join("\n", paths));
+        if (!Host.WidgetItems.TrySetData(Item.Id, ImagesKey, string.Join("\n", paths)))
+        {
+            Log.Warn("Photo gallery: the picked pictures are too many to keep; nothing changed.");
+            return true;
+        }
+
         _ = LoadAsync();
+        return false;
     }
 
     /// <summary>The folder picker, owned by the window the widget is in (an unpackaged app's picker needs one).</summary>

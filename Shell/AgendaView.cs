@@ -41,9 +41,9 @@ internal sealed class AgendaView
             }
 
             e.Handled = true;
-            if (AgendaStore.TryParse(_add.Text, _day(), out string title, out DateTime start, out DateTime? end))
+            if (AgendaStore.TryParse(_add.Text, _day(), out string title, out DateTime start, out DateTime? end, out bool allDay))
             {
-                AgendaStore.Add(title, start, end);
+                AgendaStore.Add(title, start, end, allDay);
                 _add.Text = string.Empty;
             }
         };
@@ -51,7 +51,15 @@ internal sealed class AgendaView
         Root = new StackPanel { Spacing = 8 };
         Root.Children.Add(_list);
         Root.Children.Add(_add);
-        AgendaStore.Changed += Refresh;
+
+        // Listens only while on screen: a card or flyout taken away must not stay subscribed (and alive) through the static event.
+        Root.Loaded += (_, _) =>
+        {
+            AgendaStore.Changed -= Refresh;
+            AgendaStore.Changed += Refresh;
+            Refresh();
+        };
+        Root.Unloaded += (_, _) => AgendaStore.Changed -= Refresh;
         Refresh();
     }
 
@@ -101,9 +109,10 @@ internal sealed class AgendaView
 
     private static Grid Row(AgendaEvent item)
     {
+        bool allDay = item.AllDay ?? (item.End is null && item.Start.TimeOfDay == TimeSpan.Zero);
         string when = item.End is DateTime end
             ? item.Start.ToString("t", CultureInfo.CurrentCulture) + " - " + end.ToString("t", CultureInfo.CurrentCulture)
-            : item.Start.TimeOfDay == TimeSpan.Zero
+            : allDay
                 ? string.Empty
                 : item.Start.ToString("t", CultureInfo.CurrentCulture);
 

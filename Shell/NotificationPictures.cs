@@ -42,6 +42,7 @@ internal static class NotificationPictures
 {
     private const int MaxPictureBytes = 8 * 1024 * 1024;
     private const int MaxInline = 2;
+    private const int MaxRedirects = 5;
     private const int RecentRows = 500;
     private const long MatchWindowTicks = 10L * 60 * 10_000_000; // 10 minutes, in FILETIME units
 
@@ -370,14 +371,47 @@ internal static class NotificationPictures
 
     private static async Task<byte[]?> DownloadAsync(Uri uri)
     {
-        using HttpResponseMessage response = await Web.GetAsync(uri, HttpCompletionOption.ResponseHeadersRead);
-        if (!response.IsSuccessStatusCode || response.Content.Headers.ContentLength > MaxPictureBytes)
+        // Redirects are followed here, one hop at a time, so that each target meets the same
+        // https-only rule as the first address (HttpClient would follow a redirect to http:// on its own).
+        Uri target = uri;
+        for (int hop = 0; hop <= MaxRedirects; hop++)
         {
-            return null;
+            using HttpResponseMessage response = await Web.GetAsync(target, HttpCompletionOption.ResponseHeadersRead);
+            if ((int)response.StatusCode is >= 300 and < 400 && response.Headers.Location is Uri location)
+            {
+                target = location.IsAbsoluteUri ? location : new Uri(target, location.OriginalString);
+                if (target.Scheme != Uri.UriSchemeHttps)
+                {
+                    return null;
+                }
+
+                continue;
+            }
+
+            if (!response.IsSuccessStatusCode || response.Content.Headers.ContentLength > MaxPictureBytes)
+            {
+                return null;
+            }
+
+            // Read in pieces, so a body with no Content-Length cannot grow past the limit.
+            using Stream body = await response.Content.ReadAsStreamAsync();
+            using var bytes = new MemoryStream();
+            byte[] chunk = new byte[16 * 1024];
+            int read;
+            while ((read = await body.ReadAsync(chunk, 0, chunk.Length)) > 0)
+            {
+                if (bytes.Length + read > MaxPictureBytes)
+                {
+                    return null;
+                }
+
+                bytes.Write(chunk, 0, read);
+            }
+
+            return bytes.Length > 0 ? bytes.ToArray() : null;
         }
 
-        byte[] bytes = await response.Content.ReadAsByteArrayAsync();
-        return bytes.Length is > 0 and <= MaxPictureBytes ? bytes : null;
+        return null;
     }
 
     // ---------------------------------------------------------------- the remote-pictures gate
@@ -472,6 +506,13 @@ internal static class NotificationPictures
         return root;
     }
 
+    /// <summary>True when the path is inside the folder, and not the folder itself.</summary>
+    private static bool IsInside(string folder, string path)
+    {
+        string prefix = Path.GetFullPath(folder).TrimEnd('\\') + "\\";
+        return Path.GetFullPath(path).StartsWith(prefix, StringComparison.OrdinalIgnoreCase);
+    }
+
     /// <summary>
     /// A file in the package; when only resource-qualified files exist ("name.scale-200.png",
     /// "name.targetsize-48.png"), the biggest of them (high-contrast ones left out).
@@ -479,7 +520,13 @@ internal static class NotificationPictures
     private static string? PackageFile(string root, Uri uri)
     {
         string relative = Uri.UnescapeDataString(uri.AbsolutePath).TrimStart('/').Replace('/', '\\');
-        string path = Path.Combine(root, relative);
+        string path = Path.GetFullPath(Path.Combine(root, relative));
+        if (!IsInside(root, path))
+        {
+            // "C:\..." or ".." in the address: not a file of this package.
+            return null;
+        }
+
         if (File.Exists(path))
         {
             return path;
@@ -568,17 +615,21 @@ internal static class NotificationPictures
             return null;
         }
 
-        return Path.Combine(
+        string packageFolder = Path.Combine(
             Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
             "Packages",
             family,
-            folder,
-            parts[1].Replace('/', '\\'));
+            folder);
+        string path = Path.GetFullPath(Path.Combine(packageFolder, parts[1].Replace('/', '\\')));
+
+        // A path that leaves the app's own folder ("..", or a drive in the address) is not the app's file.
+        return IsInside(packageFolder, path) ? path : null;
     }
 
     private static HttpClient MakeWebClient()
     {
-        var client = new HttpClient { Timeout = TimeSpan.FromSeconds(10) };
+        // Redirects are followed by DownloadAsync, one checked hop at a time.
+        var client = new HttpClient(new HttpClientHandler { AllowAutoRedirect = false }) { Timeout = TimeSpan.FromSeconds(10) };
         client.DefaultRequestHeaders.UserAgent.ParseAdd("Machitan");
         return client;
     }

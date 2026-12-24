@@ -52,6 +52,9 @@ internal sealed partial class ShellHost
     private bool _turningEnergySaverOff;
     private bool _acrylicUserOverride;
 
+    /// <summary>Acrylic as the last settings change left it; only an off-to-on change asks Windows for Energy saver off.</summary>
+    private bool _acrylicOnAtLastChange;
+
     /// <summary>Energy saver from the first startup report; null when that report never arrived.</summary>
     private bool? _startupEnergySaverOn;
 
@@ -283,12 +286,17 @@ internal sealed partial class ShellHost
 
     private void OnAcrylicSettingChanged()
     {
+        // Only a change that turns acrylic on asks Windows to turn Energy saver off. A save that
+        // leaves acrylic on (the opacity slider, say) does not, so it cannot send the request again.
+        bool turnedOn = Settings.Current.EnableAcrylic && !_acrylicOnAtLastChange;
+        _acrylicOnAtLastChange = Settings.Current.EnableAcrylic;
+
         if (Settings.Current.EnableAcrylic && Settings.Current.AcrylicRestorePending && _energySaverOn != true)
         {
             Settings.Update(s => s.AcrylicRestorePending = false, "Energy saver");
         }
 
-        if (!Settings.Current.EnableAcrylic || _energySaverOn != true || _turningEnergySaverOff || _shuttingDown)
+        if (!turnedOn || _energySaverOn != true || _turningEnergySaverOff || _shuttingDown)
         {
             return;
         }
@@ -1458,6 +1466,7 @@ internal sealed partial class ShellHost
         // Acrylic and Energy saver exclude each other: Energy saver on turns acrylic off
         // (Energy saver disables transparency, so acrylic would render black anyway) and
         // back on when it goes off; turning acrylic on asks Windows to turn Energy saver off.
+        _acrylicOnAtLastChange = Settings.Current.EnableAcrylic;
         Settings.Changed += OnAcrylicSettingChanged;
         Accent.Changed += () =>
         {

@@ -355,12 +355,10 @@ internal sealed class AllAppsFolderStore
     {
         try
         {
-            string stamp = DateTime.Now.ToString("yyyyMMdd-HHmmss", CultureInfo.InvariantCulture);
-            string copy = System.IO.Path.Combine(
-                AppPaths.DataFolder,
-                System.IO.Path.GetFileNameWithoutExtension(_file) + ".unreadable-" + stamp + ".json");
-            File.Copy(_file, copy, overwrite: true);
-            Log.Info("All apps folders: a copy of the unreadable file was kept as " + System.IO.Path.GetFileName(copy) + ".");
+            string? copy = UnreadableCopy.KeepIfNew(_file);
+            Log.Info(copy is null
+                ? "All apps folders: the unreadable file matches the newest copy already kept; no new copy was made."
+                : "All apps folders: a copy of the unreadable file was kept as " + copy + ".");
         }
         catch (Exception ex)
         {

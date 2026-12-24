@@ -149,9 +149,21 @@ internal sealed class ShelfStore
                 throw new JsonException("The shelf file does not have the expected shape.");
             }
 
+            int skipped = 0;
             foreach (JsonNode? entry in entries)
             {
-                ShelfItem item = ReadEntry(entry);
+                ShelfItem item;
+                try
+                {
+                    item = ReadEntry(entry);
+                }
+                catch (JsonException)
+                {
+                    // A bad entry (a hand edit, or another version's file) is skipped; the rest still load.
+                    skipped++;
+                    continue;
+                }
+
                 if (IndexOf(item.Key) < 0 && _items.Count < MaxItems)
                 {
                     _items.Add(item);
@@ -161,6 +173,11 @@ internal sealed class ShelfStore
             Log.Info(Label + ": " + _items.Count.ToString(CultureInfo.InvariantCulture) + " item(s) loaded ("
                 + Count(ShelfItemKind.Link).ToString(CultureInfo.InvariantCulture) + " link(s), "
                 + Count(ShelfItemKind.Note).ToString(CultureInfo.InvariantCulture) + " note(s)).");
+            if (skipped > 0)
+            {
+                Log.Warn(Label + ": " + skipped.ToString(CultureInfo.InvariantCulture)
+                    + " entry(ies) skipped (not a file, link or note). The next save writes the file without them.");
+            }
         }
         catch (Exception ex)
         {

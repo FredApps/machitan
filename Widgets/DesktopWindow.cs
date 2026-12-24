@@ -384,7 +384,7 @@ public sealed class DesktopWindow : Window
 
                 SwapToTile(bitmap);
             };
-            bitmap.UriSource = new Uri(path);
+            bitmap.UriSource = LocalFileUri.Of(path);
 
             if (fit == DesktopWallpaperFit.Tile)
             {
@@ -467,7 +467,7 @@ public sealed class DesktopWindow : Window
                 IsLoopingEnabled = true,
                 Volume = 0,
             };
-            player.Source = MediaSource.CreateFromUri(new Uri(path));
+            player.Source = MediaSource.CreateFromUri(LocalFileUri.Of(path));
             _players.Add(player);
 
             var element = new MediaPlayerElement

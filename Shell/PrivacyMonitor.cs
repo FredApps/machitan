@@ -14,10 +14,11 @@ namespace Machitan.Shell;
 /// <summary>One app using the camera or the microphone right now.</summary>
 /// <param name="Key">Windows' name for the app: a package family name, or an exe path for a desktop app.</param>
 /// <param name="Packaged">True for a Store (packaged) app.</param>
-public sealed record PrivacyUse(string Key, bool Packaged)
+/// <param name="FullPath">The exe path of a desktop app as its running process reports it; null when only Windows' record is known.</param>
+public sealed record PrivacyUse(string Key, bool Packaged, string? FullPath = null)
 {
-    /// <summary>The exe path of a desktop app (Windows writes it with # for \).</summary>
-    public string ExePath => Packaged ? string.Empty : Key.Replace('#', '\\');
+    /// <summary>The exe path of a desktop app. Windows' name writes # for \, which loses a # in a file name, so the real path is used when known.</summary>
+    public string ExePath => Packaged ? string.Empty : (FullPath ?? Key.Replace('#', '\\'));
 }
 
 /// <summary>Who uses the camera and the microphone right now.</summary>
@@ -319,7 +320,7 @@ internal sealed class PrivacyMonitor : IDisposable
             }
             else if (identity.Path is string path && path.Length > 0)
             {
-                Add(uses, new PrivacyUse(path.Replace('\\', '#'), false));
+                Add(uses, new PrivacyUse(path.Replace('\\', '#'), false, path));
             }
         }
     }
@@ -376,7 +377,13 @@ internal sealed class PrivacyMonitor : IDisposable
                     if (IsInUse(desktop, exe))
                     {
                         var use = new PrivacyUse(exe, false);
-                        if (IsRunning(use.ExePath))
+                        // Windows' name loses a # in a file name, so the running process's own path is used when it is there.
+                        string? running = RunningPath(exe);
+                        if (running is not null)
+                        {
+                            inUse.Add(new PrivacyUse(exe, false, running));
+                        }
+                        else if (IsRunning(use.ExePath))
                         {
                             inUse.Add(use);
                         }
@@ -442,6 +449,32 @@ internal sealed class PrivacyMonitor : IDisposable
             byte[] { Length: 8 } bytes => BitConverter.ToInt64(bytes, 0),
             _ => 0,
         };
+    }
+
+    /// <summary>The exe path of a running process whose path, written the way Windows names records (# for \), is this name; null when none runs.</summary>
+    private static string? RunningPath(string key)
+    {
+        foreach (Process process in Process.GetProcesses())
+        {
+            try
+            {
+                string? path = WindowInfo.GetProcessIdentity((uint)process.Id).Path;
+                if (path is not null && string.Equals(path.Replace('\\', '#'), key, StringComparison.OrdinalIgnoreCase))
+                {
+                    return path;
+                }
+            }
+            catch (Exception)
+            {
+                // A process that ended while being looked at.
+            }
+            finally
+            {
+                process.Dispose();
+            }
+        }
+
+        return null;
     }
 
     private static bool IsRunning(string exePath)

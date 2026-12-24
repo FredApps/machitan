@@ -239,11 +239,11 @@ internal sealed class FocusTimerWidget : WidgetView
             string? picked = SoundFile();
             if (picked is not null)
             {
-                _player.Source = MediaSource.CreateFromUri(new Uri(picked));
+                _player.Source = MediaSource.CreateFromUri(LocalFileUri.Of(picked));
             }
             else if (File.Exists(BundledChimePath()))
             {
-                _player.Source = MediaSource.CreateFromUri(new Uri(BundledChimePath()));
+                _player.Source = MediaSource.CreateFromUri(LocalFileUri.Of(BundledChimePath()));
             }
             else
             {

@@ -370,7 +370,7 @@ internal sealed class PhotoGalleryWidget : WidgetView
         if (!string.Equals(file, _shownFile, StringComparison.OrdinalIgnoreCase))
         {
             _shownFile = file;
-            _picture.Source = new BitmapImage(new Uri(file)) { DecodePixelWidth = 800 };
+            _picture.Source = new BitmapImage(LocalFileUri.Of(file)) { DecodePixelWidth = 800 };
         }
 
         _name.Text = Path.GetFileName(file);

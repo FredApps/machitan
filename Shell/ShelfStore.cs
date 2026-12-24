@@ -414,9 +414,13 @@ internal sealed class ShelfStore
 
     private int IndexOf(string key)
     {
+        // A link's address is compared exactly: its path can be case-sensitive. Files and notes are compared without case.
+        StringComparison comparison = key.StartsWith(LinkPrefix, StringComparison.Ordinal)
+            ? StringComparison.Ordinal
+            : StringComparison.OrdinalIgnoreCase;
         for (int i = 0; i < _items.Count; i++)
         {
-            if (string.Equals(_items[i].Key, key, StringComparison.OrdinalIgnoreCase))
+            if (string.Equals(_items[i].Key, key, comparison))
             {
                 return i;
             }

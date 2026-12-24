@@ -34,8 +34,9 @@ internal sealed class TaskService
     private readonly Dictionary<string, string> _displayNames = new(StringComparer.OrdinalIgnoreCase);
     private readonly Dictionary<nint, ProcessIdentity> _framePaths = new();
 
-    // shortcut: a process's identity never changes, so it is read once per process, not once
-    // per refresh, cleared whole if it somehow grows past a thousand entries.
+    // shortcut: a process's identity is read once per process, not once per refresh. An entry
+    // is dropped when its process owns no top-level window any more (process ids are reused),
+    // and the whole cache is cleared if it somehow grows past a thousand entries.
     private readonly Dictionary<uint, ProcessIdentity> _identityByProcess = new();
     private readonly Dictionary<nint, (WindowAppInfo Info, long ReadAt, long FirstSeenAt)> _windowAppIds = new();
     private readonly HashSet<string> _ownIdsNoted = new(StringComparer.OrdinalIgnoreCase);
@@ -433,6 +434,20 @@ internal sealed class TaskService
             List<nint> handles = WindowInfo.EnumerateTopLevel();
             NoteForeground(User32.GetForegroundWindow());
             nint foreground = EffectiveForeground();
+
+            // Windows reuses process ids: an entry whose process owns no top-level window now is
+            // dropped, so the next process given that id is read afresh.
+            var livePids = new HashSet<uint>();
+            foreach (nint hwnd in handles)
+            {
+                User32.GetWindowThreadProcessId(hwnd, out uint owner);
+                livePids.Add(owner);
+            }
+
+            foreach (uint cached in _identityByProcess.Keys.Where(id => !livePids.Contains(id)).ToList())
+            {
+                _identityByProcess.Remove(cached);
+            }
 
             if (_identityByProcess.Count > 1024)
             {

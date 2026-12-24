@@ -11,7 +11,7 @@ name: Build installers
 # installers are unsigned. Run it from the Actions tab, or push a tag.
 
 permissions:
-  contents: write
+  contents: read
 
 on:
   workflow_dispatch:
@@ -27,6 +27,8 @@ jobs:
     steps:
       - name: Check out
         uses: actions/checkout@v5
+        with:
+          persist-credentials: false
 
       - name: Set up .NET 10 SDK
         uses: actions/setup-dotnet@v5
@@ -121,11 +123,26 @@ jobs:
           path: publish\Machitan-Setup-*-ARM64-Trimmed.exe
           if-no-files-found: error
 
+  release:
+    # Its own job, so only this job can write to the repository. It runs no checkout and
+    # no build step; it publishes the installers the build job uploaded.
+    needs: build
+    if: startsWith(github.ref, 'refs/tags/v')
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - name: Download the installers
+        uses: actions/download-artifact@v5
+        with:
+          pattern: Machitan-Setup-*-*
+          path: installers
+          merge-multiple: true
+
       - name: Release
-        if: startsWith(github.ref, 'refs/tags/v')
         uses: softprops/action-gh-release@v2
         with:
           name: Machitan Beta ${{ github.ref_name }}
-          files: publish\Machitan-Setup-*.exe
+          files: installers/Machitan-Setup-*.exe
           prerelease: true
           generate_release_notes: true

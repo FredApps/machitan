@@ -1,0 +1,8 @@
+# Opens pull requests when the actions in the workflows get new versions. The actions
+# are still referenced by tag; pinning them to commit SHAs is a separate change.
+version: 2
+updates:
+  - package-ecosystem: "github-actions"
+    directory: "/"
+    schedule:
+      interval: "weekly"

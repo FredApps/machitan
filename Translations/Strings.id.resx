@@ -1,4 +1,4 @@
-﻿<?xml version="1.0" encoding="utf-8"?>
+<?xml version="1.0" encoding="utf-8"?>
 
 <root>
 
@@ -2478,7 +2478,7 @@
     <value>Kirim masukan</value>
   </data>
   <data name="SetFeedbackNote" xml:space="preserve">
-    <value>Langsung ke pengembang lewat email. Tidak membuka aplikasi email.</value>
+    <value>Mengirim pesan dan kontak Anda (jika diisi) ke pengembang lewat email, melalui perantara. Tidak membuka aplikasi email. Jika Lampirkan log diagnostik dicentang, log juga dikirim: isinya nama aplikasi, jalur file, dan judul jendela.</value>
   </data>
   <data name="SetFind" xml:space="preserve">
 
@@ -3036,7 +3036,7 @@
 
   <data name="SetPrivacyLog" xml:space="preserve">
 
-    <value>Log pemecahan masalah di {0}. Isinya bisa berupa nama aplikasi, jalur file, dan judul jendela, dan tetap di PC ini kecuali Anda membagikannya.</value>
+    <value>Log pemecahan masalah di {0}. Isinya bisa berupa nama aplikasi, jalur file, dan judul jendela, dan tetap di PC ini kecuali Anda membagikannya atau melampirkannya ke masukan (Kirim masukan, Lampirkan log diagnostik).</value>
 
     <comment>Keep {0}: Machitan fills it in.</comment>
 
@@ -3044,7 +3044,7 @@
 
   <data name="SetPrivacyLyrics" xml:space="preserve">
 
-    <value>Machitan mengirim judul, artis, dan durasi lagu ke LRCLIB (lrclib.net) untuk mencari liriknya, dan untuk pemutar bergaya Winamp kata-kata dari nama filenya bila tidak ada yang ditemukan. File .lrc di samping lagu dibaca di PC ini.</value>
+    <value>Machitan mengirim judul, artis, dan durasi lagu ke LRCLIB (lrclib.net) untuk mencari liriknya. Jika tidak ditemukan, pencarian diulang dengan lebih sedikit rincian: judul dan artis, lalu judul saja, dan untuk pemutar bergaya Winamp, kata-kata dari nama filenya. File .lrc di samping lagu dibaca di PC ini.</value>
 
   </data>
 

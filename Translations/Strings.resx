@@ -1,4 +1,4 @@
-﻿<?xml version="1.0" encoding="utf-8"?>
+<?xml version="1.0" encoding="utf-8"?>
 
 <root>
 
@@ -2478,7 +2478,7 @@
     <value>Send feedback</value>
   </data>
   <data name="SetFeedbackNote" xml:space="preserve">
-    <value>Goes straight to the developer by email. No mail app opens.</value>
+    <value>Sends your message and any contact you give to the developer by email, through a relay. No mail app opens. With Attach diagnostics log ticked, the log goes too: it holds app names, file paths and window titles.</value>
   </data>
   <data name="SetFind" xml:space="preserve">
 
@@ -3036,7 +3036,7 @@
 
   <data name="SetPrivacyLog" xml:space="preserve">
 
-    <value>A troubleshooting log at {0}. It can hold app names, file paths and window titles, and stays on this PC unless you share it.</value>
+    <value>A troubleshooting log at {0}. It can hold app names, file paths and window titles, and stays on this PC unless you share it or attach it to feedback (Send feedback, Attach diagnostics log).</value>
 
     <comment>Keep {0}: Machitan fills it in.</comment>
 
@@ -3044,7 +3044,7 @@
 
   <data name="SetPrivacyLyrics" xml:space="preserve">
 
-    <value>Machitan sends the song's title, artist and length to LRCLIB (lrclib.net) to find its lyrics, and for a Winamp-style player the words of its file name when nothing else is found. A .lrc file next to the song is read on this PC.</value>
+    <value>Machitan sends the song's title, artist and length to LRCLIB (lrclib.net) to find its lyrics. If nothing is found, it searches again with less: the title and artist, then the title alone, and for a Winamp-style player the words of its file name. A .lrc file next to the song is read on this PC.</value>
 
   </data>
 

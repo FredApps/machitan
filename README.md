@@ -7,7 +7,7 @@ An alternative modern shell for Windows 11
 
 [![Latest release](https://img.shields.io/github/v/release/mujairkitten/machitan)](https://github.com/mujairkitten/machitan/releases/latest)
 [![License: GPL v3](https://img.shields.io/badge/License-GPLv3-blue.svg)](https://www.gnu.org/licenses/gpl-3.0)
-[![Windows](https://img.shields.io/badge/Windows-11-blue)](https://github.com/mujairkitten/machitan/releases/latest)
+[![Windows](https://img.shields.io/badge/Windows-10%20%7C%2011-blue)](https://github.com/mujairkitten/machitan/releases/latest)
 [![Ei, Ei, Mun!](https://img.shields.io/badge/Ei,_Ei,-Mun!-blue?labelColor=%23ee5b56&color=%230f8dce)](https://umamusu.wiki/Matikanetannhauser)
 
 <!-- TODO: hero screenshot. Capture the desktop with the bar, the info line and the ring visible. Save it as docs/images/desktop.png and uncomment the line below. -->
@@ -20,14 +20,16 @@ An alternative modern shell for Windows 11
 
 ## Install
 
-Download the latest release from the [releases page](https://github.com/mujairkitten/machitan/releases/latest). It currently runs on Windows 11 26H2, x86-64 (see explanation at ... section).
+Download the latest release from the [releases page](https://github.com/mujairkitten/machitan/releases/latest). It is built for Windows 10 (2004 or later) and Windows 11, on x64 and ARM64 PCs. It has been tested on Windows 11 26H2, x64 (see Tested on).
 
 | Installer | Size | What it brings |
 | --- | --- | --- |
-| `Machitan-Setup-v.x.y-x64-Full.exe` | ~47 MB | Full package, including .NET 10 runtime |
-| `Machitan-Setup-v.x.y-x64-Trimmed.exe` | ~22 MB | Without .NET 10 runtime. This runtime is mandatory to ensure the Machitan's running perfectly. <!-- Symboli Rudolf approved this pun --> If not installed, you will redirected to runtime's download website. |
+| `Machitan-Setup-<version>-x64-Full.exe` | ~47 MB | Full package, including .NET 10 runtime |
+| `Machitan-Setup-<version>-x64-Trimmed.exe` | ~22 MB | Without .NET 10 runtime. This runtime is mandatory to ensure the Machitan's running perfectly. <!-- Symboli Rudolf approved this pun --> If not installed, you will redirected to runtime's download website. |
+| `Machitan-Setup-<version>-ARM64-Full.exe` | not measured | Full package for Windows on Arm, including .NET 10 runtime |
+| `Machitan-Setup-<version>-ARM64-Trimmed.exe` | not measured | Without .NET 10 runtime (Arm64). If not installed, Setup points you to Microsoft's download page. |
 
-Both install for all users in `C:\Program Files\Machitan`, ask for administrator rights once, add Machitan to the Start menu, close a running Machitan cleanly first, and can start it at the end.
+All four install for all users in `C:\Program Files\Machitan`, ask for administrator rights once, add Machitan to the Start menu, close a running Machitan cleanly first, and can start it at the end.
 
 To uninstall, use Windows Settings, Apps. Uninstalling also removes Machitan's Run at startup entry, the `Machitan\AdminKeys` task, and any old `Machitan\DesktopShell` task from an earlier build. Your settings in `%AppData%\Machitan` stay.
 
@@ -51,7 +53,7 @@ Machitan has its own Start menu. Search covers apps with `apps:` and files with 
 
 Dynaland is a small pill at the top or bottom centre, opposite the bar by default. It comes in a notch or island shape. It grows only for live things: music in the colour of its cover, a volume change, camera or microphone use with green and orange dots.
 
-Point at it to open it. The player comes first while music plays. With synced lyrics on (Settings, Dynaland; off by default), the line being sung shows in the pill, and large in the player with the next line below (and in the Now playing widget), from LRCLIB (lrclib.net), which gets each song's title, artist and length; with WACUP and other Winamp-style players, a .lrc file next to the song is used when LRCLIB has none. Sources on the exclusion list (Settings, Dynaland; reddit to start with) are never looked up at all. The general page shows who uses the camera and microphone, as Windows' audio sessions and camera monitor report it, the apps' tray icons, received straight from the apps, with clicks, double-clicks and their menus, and a button for Dynaland's notification list.
+Point at it to open it. The player comes first while music plays. With synced lyrics on (Settings, Dynaland; off by default), the line being sung shows in the pill, and large in the player with the next line below (and in the Now playing widget), from LRCLIB (lrclib.net), which gets each song's title, artist and length (the fallback searches are listed under What leaves this PC); with WACUP and other Winamp-style players, a .lrc file next to the song is used when LRCLIB has none. Sources on the exclusion list (Settings, Dynaland; reddit to start with) are never looked up at all. The general page shows who uses the camera and microphone, as Windows' audio sessions and camera monitor report it, the apps' tray icons, received straight from the apps, with clicks, double-clicks and their menus, and a button for Dynaland's notification list.
 
 Drag files, folders, links or text onto Dynaland, or use the shelf's Paste button, to park them on its shelf. Click a file or link to open it, click a note to copy it, or drag any of them out again. For files only where they are is kept; links and text are kept as they are, on this PC.
 
@@ -61,7 +63,7 @@ The strip kept at the free edge can have a colour cover, like a menu bar.
 
 An info line and a status ring sit in the corners, side by side when they share one, beside the bar on its edge. Both stay clear of maximised windows.
 
-The info line shows date, time and weather from Open-Meteo, for Windows' location or a place you choose. A click opens Machitan's calendar. The status ring shows the battery rim, Wi-Fi and volume dots, in colours that follow the wallpaper. A click opens Windows' quick settings.
+The info line shows date, time and weather from Open-Meteo, for Windows' location or a place you choose (a place you type is looked up by name at Open-Meteo; see What leaves this PC). A click opens Machitan's calendar. The status ring shows the battery rim, Wi-Fi and volume dots, in colours that follow the wallpaper. A click opens Windows' quick settings.
 
 ### Widgets
 
@@ -71,7 +73,7 @@ A sidebar at the right or left edge of the screen holds the widgets you add: a c
 
 A lone Win key opens Machitan's Start. Win+1 to Win+9 and Win+0 open the apps in the bar's order. Win+N opens the calendar. Win+A opens volume and brightness. Win+` opens the window switcher. Settings, Shortcuts shows each shortcut's state.
 
-Shortcuts in apps running as administrator is set up by the installer, whose ticked box makes the `Machitan\AdminKeys` scheduled task for the installed copy in Program Files. Windows asks in the installer and not again when Machitan starts. Turning it off ends the helper and leaves that task dormant; uninstall removes it. A dev or portable copy outside Program Files never gets a standing task: turning it on there starts `Machitan.exe --adminkeys` as administrator for that session, and Windows asks each time that copy starts.
+Shortcuts in apps running as administrator is set up by the installer, whose ticked box makes the `Machitan\AdminKeys` scheduled task for the installed copy in Program Files. Windows asks in the installer, and asks once more when Machitan starts only if that task is missing or does not name this copy safely. Turning it off ends the helper and leaves that task dormant; uninstall removes it. A dev or portable copy outside Program Files never gets a standing task: turning it on there starts `Machitan.exe --adminkeys` as administrator for that session, and Windows asks each time that copy starts.
 
 ### Hover previews
 
@@ -121,12 +123,12 @@ If a build complains about a symbol that no longer exists, delete `bin/`, `obj/`
 
 ## Build the installer
 
-`build-installer.cmd` (double-click it) makes two installers in `publish\`, to run on any Windows 10 (2004 or later) or 11 PC, x64. It publishes a Release build per edition to `publish\Machitan-Full` and `publish\Machitan-Trimmed`, then compiles `installer\Machitan.iss` for each. The folder opens when it is done.
+`build-installer.cmd` (double-click it) makes four installers in `publish\`, for x64 and ARM64 PCs on Windows 10 (2004 or later) or 11: `Machitan-Setup-<version>-x64-Full.exe`, `-x64-Trimmed.exe`, `-ARM64-Full.exe` and `-ARM64-Trimmed.exe`. It publishes a Release build per edition and kind of PC to `publish\Machitan-x64-Full`, `publish\Machitan-x64-Trimmed`, `publish\Machitan-ARM64-Full` and `publish\Machitan-ARM64-Trimmed`, then compiles `installer\Machitan.iss` for each. The folder opens when it is done.
 
 1. Once: install Inno Setup 7 (`winget install --id JRSoftware.InnoSetup.7 -e`, or from jrsoftware.org). Inno Setup 6.3 or later works too.
 2. Run `build-installer.cmd`.
 
-The version is `<Version>` in `Machitan.csproj` (Windows stamps it with four numbers, v.x.y.z; the installer's name and Windows' Apps list say v.x.y). Both installers bring the parts of the Windows App SDK Machitan uses (WinUI 3), not its AI parts.
+The version is `<Version>` in `Machitan.csproj` (Windows stamps it with four numbers, x.y.z.0; the installer's name and Windows' Apps list leave out the last .0). All four installers bring the parts of the Windows App SDK Machitan uses (WinUI 3), not its AI parts.
 
 ## Files it keeps
 
@@ -138,14 +140,30 @@ All in `%AppData%\Machitan`:
 | `pins.json` | Apps pinned to the bar (created on the first pin). |
 | `start-pins.json` | Apps pinned to Start (first a copy of `pins.json`, which held both before). |
 | `bar-layout.json` | The bar's bubbles and their order, the tray icons' order, and which tray icons sit on the bar outside the tray box. |
+| `start-folders.json` | Start's pinned app folders. |
+| `all-apps-folders.json` | Start's All apps folders. |
+| `shelf.json` | Dynaland's shelf: where its files are, and its links and text, as they are. No file is copied. |
+| `widgets.json` | The widgets you add, your notes, and where and how big they are. |
+| `desktop-icons.json` | The icons you add to Machitan's own desktop. |
+| `app-usage.json` | Counts for Start's Most used list (each app's key and a number). Deleted when the list is turned off. |
 | `diagnostics.log` | What happened, for troubleshooting. It can contain app names and file paths. |
+
+## What leaves this PC
+
+Machitan sends data only for the features below. Settings, Privacy, under "What leaves this PC", says the same in the app.
+
+- **GitHub** (`api.github.com`, `github.com`): update checks ask for the newest release, so GitHub sees this PC's internet address and Machitan's version. An update is downloaded only when you click to install it.
+- **Open-Meteo** (`api.open-meteo.com`, `geocoding-api.open-meteo.com`): with weather on, this PC's location, rounded to about 1 km, every 15 minutes. A place you pick sends its rounded coordinates; a place you type is looked up by name.
+- **LRCLIB** (`lrclib.net`): with synced lyrics on, each song's title, artist and length. If nothing is found, it searches again with less: the title and artist, then the title alone, and for Winamp-style players the words of the file name. Sources on the exclusion list are never looked up.
+- **RSS feeds**: each feed address you add, each feed's site's `/favicon.ico` for its icon, and the pictures a feed links to when Show images is on.
+- **Feedback** (Settings, About, Send feedback): your message, your contact if you give one, Machitan's version and Windows' version. The diagnostics log is sent only when you tick Attach diagnostics log: its last 200,000 characters, which can hold app names, file paths and window titles. The message goes through the project's feedback relay, a Cloudflare Worker that emails it with Resend. When that Worker has its `RATE_LIMIT` KV binding, it keeps the sender's IP address in its counters for up to 25 hours.
 
 ## Stack
 
 - .NET 10 (`net10.0-windows10.0.19041.0`), C#, WinUI 3
 - Windows App SDK 2.7.0 (its WinUI 3 part only, not the AI parts)
 - System.Management (Windows' WMI, for the laptop screen's brightness)
-- x64, unpackaged, self-contained
+- x64 and ARM64, unpackaged. The Full installers include the .NET 10 runtime; the Trimmed ones need it on the PC. Both bring the Windows App SDK's parts.
 - WinUI 3 and native Win32 interop only. No WebView, no web tech.
 
 ## Status

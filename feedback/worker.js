@@ -1,6 +1,6 @@
 // Machitan feedback endpoint. Receives JSON from the app, emails it to Sam.
 // Deploy: Cloudflare Workers. Secrets: RESEND_API_KEY, FEEDBACK_TO, FEEDBACK_FROM.
-// KV binding RATE_LIMIT for throttling (without it, no limits apply).
+// KV binding RATE_LIMIT for throttling. Required: without it no limits apply, and each request logs a warning.
 //
 // Limits, so spam cannot burn the Resend quota (100/day free):
 // - 5 per IP per clock hour
@@ -12,16 +12,19 @@
 
 const MAX_MESSAGE = 10000;
 const MAX_LOG = 200000;
+// The whole JSON body. The log is escaped in JSON (paths double their backslashes), so this is well above MAX_LOG.
+const MAX_BODY = 1000000;
 const PER_IP_HOUR = 5;
 const PER_IP_DAY = 10;
 const TOTAL_DAY = 80;
 
 async function count(kv, key) {
-  try {
-    return Number((await kv.get(key)) ?? "0");
-  } catch {
-    return 0;
+  // Errors are not hidden here: the limit check fails closed when a counter cannot be read.
+  const value = Number((await kv.get(key)) ?? "0");
+  if (!Number.isFinite(value)) {
+    throw new Error("damaged counter");
   }
+  return value;
 }
 
 async function bump(kv, key, ttlSeconds) {
@@ -41,8 +44,17 @@ export default {
 
     let body;
     try {
-      body = await request.json();
+      const raw = await request.text();
+      if (raw.length > MAX_BODY) {
+        return new Response("Too large", { status: 413 });
+      }
+      body = JSON.parse(raw);
     } catch {
+      return new Response("Bad JSON", { status: 400 });
+    }
+
+    // Only a JSON object is a request: null or a plain value would throw at body.website below.
+    if (!body || typeof body !== "object" || Array.isArray(body)) {
       return new Response("Bad JSON", { status: 400 });
     }
 
@@ -71,14 +83,23 @@ export default {
     const totalKey = `fb:total:${day}`;
 
     if (kv) {
-      const [ipHour, ipDay, total] = await Promise.all([
-        count(kv, ipHourKey),
-        count(kv, ipDayKey),
-        count(kv, totalKey),
-      ]);
+      let ipHour, ipDay, total;
+      try {
+        [ipHour, ipDay, total] = await Promise.all([
+          count(kv, ipHourKey),
+          count(kv, ipDayKey),
+          count(kv, totalKey),
+        ]);
+      } catch {
+        // Fail closed: when the counters cannot be read, nothing is sent.
+        return new Response("Limits unavailable", { status: 503 });
+      }
       if (ipHour >= PER_IP_HOUR || ipDay >= PER_IP_DAY || total >= TOTAL_DAY) {
         return new Response("Too many", { status: 429 });
       }
+    } else {
+      // Without the binding no limits apply. Each request logs that, so a deploy without it shows up.
+      console.warn("feedback: RATE_LIMIT is not bound, so no send limits apply");
     }
 
     const text = [

@@ -1,5 +1,7 @@
 # Machitan - handoff note for the next AI (2026-11-26, after v093-28)
 
+> Historical: written for version 0.9.3 on 2026-11-26 and not kept up to date. For the current state, read STATUS.md and CHANGELOG.md.
+
 ## The project
 - Machitan: Sam's alternative Windows 11 shell (bar, Start, flyouts, Dynaland, indicators, widget sidebar, desktop widgets).
 - WinUI 3, C#, .NET 10 (net10.0-windows10.0.19041.0), Windows App SDK 2.7.0, unpackaged, self-contained.

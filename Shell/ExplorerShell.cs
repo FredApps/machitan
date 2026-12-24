@@ -402,6 +402,14 @@ internal static class ExplorerShell
     internal static void Restore()
     {
         Interlocked.Increment(ref s_generation); // Any wait still running stops here.
+
+        // A declined restore was already reported this run and Explorer is up: nothing has changed
+        // since, so the watch's repeat calls stay quiet (no warning, no hotkey re-registration).
+        if (s_restorePromptDeclined && s_shellWasOurs && !Replaced && ShellExplorerPid() != 0)
+        {
+            return;
+        }
+
         bool owed = RestorePending;
         bool restartRestored = File.Exists(StatePath())
             ? RequestRestore()

@@ -16,6 +16,15 @@ internal static class Guardian
 {
     internal const string Argument = "--guardian";
 
+    /// <summary>How long Spawn waits to see whether the guardian is still running (ms).</summary>
+    private const int StartCheckMs = 250;
+
+    /// <summary>
+    /// True once <see cref="Spawn"/> has seen the guardian running. Explorer's taskbar is hidden
+    /// only while this is true (see ExplorerTaskbar.Hide), so nothing is left hidden without a guardian to restore it.
+    /// </summary>
+    internal static bool Running { get; private set; }
+
     /// <summary>Starts the guardian for the current process. Failure is logged, never fatal.</summary>
     internal static void Spawn()
     {
@@ -37,9 +46,22 @@ internal static class Guardian
             start.ArgumentList.Add(Environment.ProcessId.ToString(CultureInfo.InvariantCulture));
 
             using Process? guardian = Process.Start(start);
-            Log.Info(guardian is null
-                ? "Guardian not started: Windows returned no process."
-                : "Guardian started (pid " + guardian.Id.ToString(CultureInfo.InvariantCulture) + ").");
+            if (guardian is null)
+            {
+                Log.Info("Guardian not started: Windows returned no process.");
+                return;
+            }
+
+            // A guardian that cannot run exits at once; give it a moment before relying on it.
+            Thread.Sleep(StartCheckMs);
+            if (guardian.HasExited)
+            {
+                Log.Warn("Guardian not started: it exited at once.");
+                return;
+            }
+
+            Running = true;
+            Log.Info("Guardian started (pid " + guardian.Id.ToString(CultureInfo.InvariantCulture) + ").");
         }
         catch (Exception ex)
         {

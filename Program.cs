@@ -34,6 +34,12 @@ internal static class EntryPoint
     internal static bool AcrylicProbe { get; private set; }
     internal static bool ProbeWindowBackdrop { get; private set; }
 
+    /// <summary>How long a start waits for a shell that is still closing to release the single-instance mutex (ms).</summary>
+    private const int AcquireWaitMs = 10_000;
+
+    /// <summary>How often a waiting start checks the mutex (ms).</summary>
+    private const int AcquireStepMs = 100;
+
     [STAThread]
     private static int Main(string[] args)
     {
@@ -114,7 +120,16 @@ internal static class EntryPoint
 
     private static int RunShell()
     {
-        if (!SingleInstance.TryAcquire())
+        // A relaunch right after "Exit Machitan" can come while the outgoing shell still holds the
+        // mutex (its shutdown runs over several UI turns), so wait a little for it to let go.
+        bool acquired = SingleInstance.TryAcquire();
+        for (int waited = 0; !acquired && waited < AcquireWaitMs; waited += AcquireStepMs)
+        {
+            Thread.Sleep(AcquireStepMs);
+            acquired = SingleInstance.TryAcquire();
+        }
+
+        if (!acquired)
         {
             Log.Info("Machitan is already running; this second start does nothing.");
             return 0;
@@ -126,6 +141,9 @@ internal static class EntryPoint
                 "==== Machitan starting. Version " + typeof(EntryPoint).Assembly.GetName().Version +
                 ", .NET " + Environment.Version +
                 ", Windows build " + Environment.OSVersion.Version.Build.ToString(CultureInfo.InvariantCulture) + ".");
+
+            // A signal sent from now on is kept for the listener, which starts with the shell (see ExitSignal).
+            ExitSignal.Reserve();
 
             // The guardian first: from here on something always puts the taskbar back.
             Guardian.Spawn();

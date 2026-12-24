@@ -15,10 +15,29 @@ internal sealed class ExitSignal
 
     private readonly EventWaitHandle _event;
 
+    /// <summary>The named event, created once: see <see cref="Reserve"/>.</summary>
+    private static EventWaitHandle? s_event;
+
+    /// <summary>
+    /// Creates the named event once the single-instance mutex is held, so that an exit request
+    /// sent during start-up stays signalled until the listener starts (an auto-reset event keeps
+    /// its signal until something waits on it). A signal left by an instance that was closing is cleared.
+    /// </summary>
+    internal static EventWaitHandle Reserve()
+    {
+        if (s_event is null)
+        {
+            s_event = new EventWaitHandle(false, EventResetMode.AutoReset, EventName);
+            s_event.Reset();
+        }
+
+        return s_event;
+    }
+
     /// <summary>Starts listening. <paramref name="onExit"/> runs on the UI thread.</summary>
     internal ExitSignal(DispatcherQueue queue, Action onExit)
     {
-        _event = new EventWaitHandle(false, EventResetMode.AutoReset, EventName);
+        _event = Reserve();
 
         var thread = new Thread(() =>
         {

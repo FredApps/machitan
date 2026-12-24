@@ -67,6 +67,13 @@ internal static class ExplorerTaskbar
     /// <summary>Switches the taskbar to auto-hide and hides it.</summary>
     internal static void Hide()
     {
+        // Without a guardian nothing would put the taskbar back after a crash, so it stays visible.
+        if (!Guardian.Running)
+        {
+            Log.Warn("Explorer's taskbar stays visible: the guardian is not running.");
+            return;
+        }
+
         try
         {
             nint tray = FindExplorerTray();
@@ -101,6 +108,12 @@ internal static class ExplorerTaskbar
     /// </summary>
     internal static void EnsureHidden()
     {
+        // Called several times a second: nothing is hidden again without a guardian (see Hide).
+        if (!Guardian.Running)
+        {
+            return;
+        }
+
         try
         {
             HideVisibleWindows();

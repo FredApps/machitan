@@ -251,13 +251,15 @@ internal sealed partial class LyricsService
         try
         {
             string lrc = Path.ChangeExtension(songFile, ".lrc");
-            if (!File.Exists(lrc))
+
+            // Off the UI thread: a file on a network drive that is gone can take a while to answer.
+            // UTF-8 unless the file says otherwise with its byte order mark.
+            string? text = await Task.Run<string?>(() => File.Exists(lrc) ? File.ReadAllText(lrc) : null);
+            if (text is null)
             {
                 return null;
             }
 
-            // UTF-8 unless the file says otherwise with its byte order mark.
-            string text = await File.ReadAllTextAsync(lrc);
             SyncedLyrics? found = Parse(text);
             Log.Info("Lyrics: " + (found is null ? "a local .lrc file without timed lines." : found.Lines.Count.ToString(CultureInfo.InvariantCulture) + " lines from a local .lrc file."));
             return found;

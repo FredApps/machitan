@@ -143,17 +143,22 @@ internal static class SearchActions
         return false;
     }
 
-    // The action list is rebuilt only when the settings change (the power entries depend on
-    // them); it used to be rebuilt on every keystroke.
+    // The action list is rebuilt when the settings change, or when the power entries would change
+    // (what this PC offers, and whether an update waits); it used to be rebuilt on every keystroke.
     private static ShellHost? _allHost;
     private static ShellSettings? _allSettings;
+    private static (bool Sleep, bool ModernStandby, bool Hibernate) _allCapabilities;
+    private static bool _allUpdateWaiting;
     private static List<SearchAction>? _all;
 
     /// <summary>Every action, in the order they list on equal fits.</summary>
     private static List<SearchAction> All(ShellHost host)
     {
         ShellSettings settings = host.Settings.Current;
-        if (_all is not null && ReferenceEquals(_allHost, host) && ReferenceEquals(_allSettings, settings))
+        var capabilities = PowerActions.Capabilities();
+        bool updateWaiting = PowerActions.UpdateWaiting();
+        if (_all is not null && ReferenceEquals(_allHost, host) && ReferenceEquals(_allSettings, settings)
+            && _allCapabilities == capabilities && _allUpdateWaiting == updateWaiting)
         {
             return _all;
         }
@@ -161,6 +166,8 @@ internal static class SearchActions
         List<SearchAction> list = BuildAll(host, settings);
         _allHost = host;
         _allSettings = settings;
+        _allCapabilities = capabilities;
+        _allUpdateWaiting = updateWaiting;
         _all = list;
         return list;
     }

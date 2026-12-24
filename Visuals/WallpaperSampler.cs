@@ -268,7 +268,7 @@ internal sealed class WallpaperSampler
         catch (Exception ex)
         {
             Note("decode:" + settings.Path, "Wallpaper: the picture " + System.IO.Path.GetFileName(settings.Path)
-                + " could not be read (" + ex.GetType().Name + "); the status ring keeps the theme's colours.", ex);
+                + " could not be read (" + ex.GetType().Name + "); the status ring keeps the theme's colours.", null);
             return null;
         }
     }
@@ -487,7 +487,7 @@ internal sealed class WallpaperSampler
         }
     }
 
-    private static void Note(string key, string message, Exception ex)
+    private static void Note(string key, string message, Exception? ex)
     {
         if (Noted.Add(key))
         {

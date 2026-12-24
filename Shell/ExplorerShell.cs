@@ -1002,7 +1002,8 @@ internal static class ExplorerShell
                 // Back up the current value first (an absent value counts), then stop the restart.
                 // A second disable before a restore keeps the first backup: it is the real original.
                 object? current = ReadAutoRestart();
-                if (!File.Exists(StatePath()))
+                // An empty state file (cut short by a power loss) holds no original, so it is written again.
+                if (!File.Exists(StatePath()) || string.IsNullOrEmpty(ReadState()))
                 {
                     WriteState(current is int value
                         ? value.ToString(System.Globalization.CultureInfo.InvariantCulture)
@@ -1021,7 +1022,13 @@ internal static class ExplorerShell
             else
             {
                 string? state = ReadState();
-                if (state is not null)
+                if (state is not null && state.Length == 0)
+                {
+                    // Cut short by a power loss: the file holds no original, so nothing is restored.
+                    Log.Warn("Explorer: the saved AutoRestartShell state is empty; it was not changed.");
+                    DeleteState();
+                }
+                else if (state is not null)
                 {
                     if (state == "absent")
                     {
@@ -1129,7 +1136,7 @@ internal static class ExplorerShell
     private static void WriteState(string state)
     {
         AppPaths.EnsureDataFolder();
-        File.WriteAllText(StatePath(), state);
+        AtomicFile.WriteAllText(StatePath(), state);
     }
 
     private static string? ReadState()

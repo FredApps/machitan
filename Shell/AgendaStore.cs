@@ -119,7 +119,7 @@ internal static class AgendaStore
         }
         catch (Exception ex)
         {
-            Log.Warn("The agenda could not be read; starting empty. The file was left as it is.", ex);
+            Log.Warn("The agenda could not be read (" + ex.GetType().Name + "); starting empty. The file was left as it is.");
         }
 
         return new List<AgendaEvent>();
@@ -137,7 +137,7 @@ internal static class AgendaStore
         }
         catch (Exception ex)
         {
-            Log.Warn("The agenda could not be saved.", ex);
+            Log.Warn("The agenda could not be saved (" + ex.GetType().Name + ").");
         }
     }
 }

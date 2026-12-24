@@ -230,7 +230,7 @@ internal sealed class WidgetStore
         {
             _items.Clear();
             _readFailed = true;
-            Log.Error(Label + ": the file could not be read. It is left untouched and widget changes will not be saved this run.", ex);
+            Log.Error(Label + ": the file could not be read (" + ex.GetType().Name + "). It is left untouched and widget changes will not be saved this run.");
             KeepCopyOfUnreadableFile();
         }
     }
@@ -539,7 +539,7 @@ internal sealed class WidgetStore
         }
         catch (Exception ex)
         {
-            Log.Error(Label + ": the file could not be saved.", ex);
+            Log.Error(Label + ": the file could not be saved (" + ex.GetType().Name + ").");
         }
     }
 

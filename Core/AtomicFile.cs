@@ -21,7 +21,14 @@ internal static class AtomicFile
         }
 
         string temporary = path + ".tmp";
-        File.WriteAllText(temporary, contents, Utf8NoBom);
+        byte[] bytes = Utf8NoBom.GetBytes(contents);
+        using (var stream = new FileStream(temporary, FileMode.Create, FileAccess.Write, FileShare.Read))
+        {
+            stream.Write(bytes, 0, bytes.Length);
+
+            // Data is on disk before the swap: a power cut must not leave the new name over an empty file.
+            stream.Flush(flushToDisk: true);
+        }
 
         if (File.Exists(path))
         {

@@ -1298,6 +1298,8 @@ internal sealed class SettingsStore
     /// <summary>Names every setting that differs, with its old and new value.</summary>
     private static string DescribeChanges(ShellSettings before, ShellSettings after)
     {
+        // Four settings are named without their values: the lyrics exclusion list and the weather place are the user's own.
+        string[] namesOnly = { "LyricsExcluded", "WeatherLatitude", "WeatherLongitude", "WeatherPlaceName" };
         var changes = new System.Collections.Generic.List<string>();
         foreach (System.Reflection.PropertyInfo property in typeof(ShellSettings).GetProperties(
                      System.Reflection.BindingFlags.Public | System.Reflection.BindingFlags.Instance))
@@ -1306,8 +1308,10 @@ internal sealed class SettingsStore
             object? newValue = property.GetValue(after);
             if (!Equals(oldValue, newValue))
             {
-                changes.Add(property.Name + " " + Convert.ToString(oldValue, CultureInfo.InvariantCulture)
-                    + " -> " + Convert.ToString(newValue, CultureInfo.InvariantCulture));
+                changes.Add(Array.IndexOf(namesOnly, property.Name) >= 0
+                    ? property.Name
+                    : property.Name + " " + Convert.ToString(oldValue, CultureInfo.InvariantCulture)
+                        + " -> " + Convert.ToString(newValue, CultureInfo.InvariantCulture));
             }
         }
 

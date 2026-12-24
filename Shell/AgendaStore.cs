@@ -20,6 +20,7 @@ internal sealed record AgendaEvent(string Id, string Title, DateTime Start, Date
 internal static class AgendaStore
 {
     private static List<AgendaEvent>? _events;
+    private static bool _readFailed;
 
     internal static event Action? Changed;
 
@@ -119,7 +120,9 @@ internal static class AgendaStore
         }
         catch (Exception ex)
         {
-            Log.Warn("The agenda could not be read; starting empty. The file was left as it is.", ex);
+            _readFailed = true;
+            Log.Warn("The agenda could not be read; starting empty. The file was left as it is and will not be saved this run.", ex);
+            KeepCopyOfUnreadableFile();
         }
 
         return new List<AgendaEvent>();
@@ -127,6 +130,12 @@ internal static class AgendaStore
 
     private static void Save()
     {
+        if (_readFailed)
+        {
+            Log.Warn("The agenda was not saved, because the file on disk could not be read at start and must not be overwritten.");
+            return;
+        }
+
         try
         {
             Directory.CreateDirectory(Path.GetDirectoryName(FilePath)!);
@@ -138,6 +147,21 @@ internal static class AgendaStore
         catch (Exception ex)
         {
             Log.Warn("The agenda could not be saved.", ex);
+        }
+    }
+
+    private static void KeepCopyOfUnreadableFile()
+    {
+        try
+        {
+            string stamp = DateTime.Now.ToString("yyyyMMdd-HHmmss", CultureInfo.InvariantCulture);
+            string copy = Path.Combine(AppPaths.DataFolder, "agenda.unreadable-" + stamp + ".json");
+            File.Copy(FilePath, copy, overwrite: true);
+            Log.Info("The agenda: a copy of the unreadable file was kept as " + Path.GetFileName(copy) + ".");
+        }
+        catch (Exception ex)
+        {
+            Log.Warn("The agenda: could not keep a copy of the unreadable file.", ex);
         }
     }
 }

@@ -1438,7 +1438,8 @@ internal sealed partial class ShellHost
         Shelf.Load();
         WidgetItems.Load();
         DesktopIcons.Load();
-        Usage.Load(Settings.Current.StartMostUsed);
+        // A settings file that cannot be read says nothing about Most used: its counts are kept.
+        Usage.Load(Settings.Current.StartMostUsed, deleteWhenOff: !Settings.ReadFailed);
         BarLayout.Load();
 
         Accent.Start(Settings.Current.AccentSource);

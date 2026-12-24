@@ -14,7 +14,8 @@ namespace Machitan.Shell;
 /// app-usage.json under %AppData%\Machitan. Counted only while the list is on; turning it off
 /// deletes the file. Nothing else is kept: no times, no files the apps opened.
 /// Safety rule, as for the pins: a file that exists but cannot be read is never overwritten
-/// (counting pauses for the run), except that turning the list off deletes it.
+/// (counting pauses for the run), except that turning the list off deletes it. While settings.json
+/// cannot be read, that deletion waits and the counts are kept.
 /// </summary>
 internal sealed class AppUsage
 {
@@ -35,15 +36,19 @@ internal sealed class AppUsage
     /// <summary>Raised when the counts changed (an app was opened, or they were deleted).</summary>
     internal event Action? Changed;
 
-    /// <summary>Reads the counts when the list is on; deletes them when it is off. Never throws.</summary>
-    internal void Load(bool on)
+    /// <summary>Reads the counts when the list is on; deletes them when it is off, unless <paramref name="deleteWhenOff"/> is false. Never throws.</summary>
+    internal void Load(bool on, bool deleteWhenOff = true)
     {
         _on = on;
         _counts.Clear();
         _readFailed = false;
         if (!on)
         {
-            DeleteFile();
+            if (deleteWhenOff)
+            {
+                DeleteFile();
+            }
+
             return;
         }
 
@@ -80,7 +85,7 @@ internal sealed class AppUsage
         }
     }
 
-    /// <summary>The setting changed: off deletes the counts at once; on starts counting from nothing.</summary>
+    /// <summary>The setting changed: off deletes the counts at once; on picks up any counts kept in the file.</summary>
     internal void SetOn(bool on)
     {
         if (on == _on)
@@ -88,14 +93,16 @@ internal sealed class AppUsage
             return;
         }
 
-        _on = on;
-        _counts.Clear();
         if (on)
         {
+            // Counts kept from before carry on: the file is kept while settings.json cannot be read.
+            Load(on: true);
             Log.Info("Most used: on; counting apps opened from Start.");
             return;
         }
 
+        _on = on;
+        _counts.Clear();
         _readFailed = false;
         DeleteFile();
         Log.Info("Most used: off; the counts were deleted.");

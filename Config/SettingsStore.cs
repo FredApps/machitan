@@ -68,8 +68,10 @@ internal sealed class SettingsStore
     }
 
     /// <summary>
-    /// True when settings.json exists but could not be read at the last Load (defaults are in
-    /// use). Machitan.exe --setup-adminkeys (the installer) then changes nothing.
+    /// True when settings.json exists but could not be read at the last Load. At startup the
+    /// defaults are in use; after a failed reload the settings in use are kept. Either way the
+    /// file is not written while this is true. Machitan.exe --setup-adminkeys (the installer)
+    /// then changes nothing.
     /// </summary>
     internal bool ReadFailed { get; private set; }
 
@@ -104,7 +106,7 @@ internal sealed class SettingsStore
         }
         catch (Exception ex)
         {
-            Log.Error("Settings: the file could not be read; defaults are used for this run.", ex);
+            Log.Error("Settings: the file could not be read.", ex);
             ReadFailed = true;
             KeepCopyOfUnreadableFile();
             _document = new JsonObject(NodeOptions);
@@ -115,6 +117,13 @@ internal sealed class SettingsStore
     /// <summary>Writes the current values. Never throws.</summary>
     internal void Save()
     {
+        if (ReadFailed)
+        {
+            // The file is left as it is (a copy was kept when it was read): the change applies for this run only.
+            Log.Warn("Settings: the change is not saved, because settings.json cannot be read.");
+            return;
+        }
+
         try
         {
             ShellSettings s = Current;
@@ -304,13 +313,24 @@ internal sealed class SettingsStore
             }
 
             // Machitan's own save (from the Settings window) is already applied.
-            if (_lastWrittenText is not null && File.ReadAllText(AppPaths.SettingsFile) == _lastWrittenText)
+            if (!ReadFailed && _lastWrittenText is not null && File.ReadAllText(AppPaths.SettingsFile) == _lastWrittenText)
             {
                 return;
             }
 
             ShellSettings before = Current;
+            JsonObject previousDocument = _document;
             Load();
+            if (ReadFailed)
+            {
+                // Load has logged the error and kept a copy. The settings in use stay as they were,
+                // so nothing is raised and nothing reverts to the defaults.
+                Current = before;
+                _document = previousDocument;
+                Log.Warn("Settings: the current settings are kept until the file reads again.");
+                return;
+            }
+
             if (Current.Equals(before))
             {
                 Log.Info("Settings: file saved, but no setting changed.");
@@ -653,7 +673,8 @@ internal sealed class SettingsStore
             NoteUnreadable(document, "SidebarWidth");
         }
 
-        if (TryString(document["QuickTileOrder"], out string quickTileOrder))
+        bool quickTileOrderRead = TryString(document["QuickTileOrder"], out string quickTileOrder);
+        if (quickTileOrderRead)
         {
             s.QuickTileOrder = quickTileOrder;
         }
@@ -664,7 +685,10 @@ internal sealed class SettingsStore
 
         if (TryString(document["QuickTilesHidden"], out string quickTilesHidden))
         {
-            s.QuickTilesHidden = ShellSettings.AddNewHiddenQuickTiles(quickTileOrder, quickTilesHidden);
+            // Without a readable order every default-hidden tile would look new and be hidden again, so the list is kept as read.
+            s.QuickTilesHidden = quickTileOrderRead
+                ? ShellSettings.AddNewHiddenQuickTiles(quickTileOrder, quickTilesHidden)
+                : quickTilesHidden;
         }
         else
         {
